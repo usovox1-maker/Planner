@@ -1,0 +1,24 @@
+{
+  "format": "planner-backup",
+  "version": 1,
+  "exportedAt": "2026-11-10T09:00:00.000Z",
+  "data": {
+    "tasks": [
+      { "id": "t1", "date": "2026-11-10", "title": "Дело образца", "time": "07:15", "done": false, "remind": true, "seq": 1, "createdAt": 1762790000000 }
+    ],
+    "purchases": [
+      { "id": "p1", "date": "2026-11-10", "title": "Кефир", "bought": false, "seq": 1, "createdAt": 1762790000000 }
+    ],
+    "notes": [
+      { "id": "n1", "text": "Заметка в папке", "pinned": false, "order": 0, "folderId": "f1", "createdAt": 1762790000000, "updatedAt": 1762790000000 }
+    ],
+    "noteFolders": [
+      { "id": "f1", "name": "Личное", "createdAt": 1762790000000 }
+    ],
+    "birthdays": [
+      { "id": "b1", "name": "Тест Летний", "date": "1988-05-03", "remind": true, "createdAt": 1762790000000 },
+      { "id": "b2", "name": "Тест Високосный", "date": "2000-02-29", "remind": true, "createdAt": 1762790000000 }
+    ],
+    "vacations": []
+  }
+}

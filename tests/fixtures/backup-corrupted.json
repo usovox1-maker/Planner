@@ -1,0 +1,19 @@
+{
+  "format": "planner-backup",
+  "version": 1,
+  "exportedAt": "2026-11-02T09:00:00.000Z",
+  "data": {
+    "tasks": [
+      { "id": "ok1", "date": "2026-11-02", "title": "Годное дело", "time": "10:00", "done": false, "seq": 1, "createdAt": 1762090000000 },
+      { "id": "bad1", "date": "32.13.2026", "title": "", "time": "25:99", "done": "да" },
+      { "title": "Дело без id" },
+      null,
+      "строка вместо объекта",
+      { "id": "ok1", "date": "2026-11-02", "title": "Дубль по id", "time": "11:00", "done": false, "seq": 2, "createdAt": 1762090000001 }
+    ],
+    "notes": [
+      { "id": "n1", "text": "Годная заметка", "createdAt": 1762090000000, "updatedAt": 1762090000000 },
+      { "id": 12345, "text": 999 }
+    ]
+  }
+}

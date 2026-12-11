@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=c5c402b8-0ada-4e2a-9ec5-2d148b5fa5cd
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Планировщик</title>
+  <meta name="description" content="Личный планировщик: план на день, неделю и месяц, покупки и заметки. Работает без интернета, данные хранятся на устройстве.">
+  <meta name="theme-color" content="#0B4F4A">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon-48.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Планировщик">
+  <link rel="preload" href="./fonts/golos-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./fonts.css?v=2026.11.02-dr22">
+  <link rel="stylesheet" href="./styles.css?v=2026.11.02-dr22">
+  <script>
+    // Тема — до первой отрисовки, чтобы экран не мигал светлым
+    try {
+      var th = localStorage.getItem('planner.theme') || 'light';
+      var dark = th === 'dark' || (th === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    } catch (e) {}
+    // Масштаб текста применяем до первой отрисовки, чтобы не было скачка
+    try { var s = parseFloat(localStorage.getItem('planner.scale')); if (s >= 0.45 && s < 2) document.documentElement.style.setProperty('--scale', Math.min(1.5, Math.max(0.5, Math.round(s * 10) / 10))); } catch (e) {}
+  </script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-plan" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><rect x="7" y="12.5" width="4" height="4" rx="1" fill="currentColor"/></symbol>
+      <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2.5 3.5h2.6l2.3 11.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 1.9-1.5l1.7-7.3H6.1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="20" r="1.7" fill="currentColor"/><circle cx="17.5" cy="20" r="1.7" fill="currentColor"/></symbol>
+      <symbol id="i-note" viewBox="0 0 24 24"><path d="M5.5 3h9l4 4v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4.5 20V4.5A1.5 1.5 0 0 1 5.5 3z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M8 11h8M8 15h8M8 7h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 4.5 7.5 12l7.5 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 4.5 7.5 7.5L9 19.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19.5V5M5.5 11 12 4.5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4.5V19M5.5 13l6.5 6.5 6.5-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m13 7 4 4" stroke="currentColor" stroke-width="2.2"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9.5 6.5V4h5v2.5M6.5 6.5l1 13.5h9l1-13.5M10 10.5v6M14 10.5v6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 6 3.5 3.5v1.5h-11V13L10 9.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 14.5V21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-pin-on" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 6 3.5 3.5v1.5h-11V13L10 9.5z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 14.5V21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4.5v15M4.5 12h15" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="19" r="2.2" fill="currentColor"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-backup" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-text" viewBox="0 0 24 24"><path d="M3 19 8 5h1.5l5 14M5 14.5h7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 19l3-8.5h1L22 19M16.5 16h4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3.5v11M7 10l5 5 5-5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 5.5v-1A1.5 1.5 0 0 0 14 3H5A1.5 1.5 0 0 0 3.5 4.5V14A1.5 1.5 0 0 0 5 15.5h1" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5v-11M7 9l5-5 5 5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-move" viewBox="0 0 24 24"><path d="M4 12h14M13 6.5l5.5 5.5-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 9.5v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.3" fill="currentColor"/></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3.2c3.2 4 6 7.4 6 10.6a6 6 0 0 1-12 0c0-3.2 2.8-6.6 6-10.6z" fill="currentColor"/></symbol>
+      <symbol id="i-cycle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7.2c1.7 2.1 3.1 3.8 3.1 5.4a3.1 3.1 0 0 1-6.2 0c0-1.6 1.4-3.3 3.1-5.4z" fill="currentColor"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-sync" viewBox="0 0 24 24"><path d="M4.5 10a7.5 7.5 0 0 1 13.4-3.6L20 8.5M20 4v4.5h-4.5M19.5 14a7.5 7.5 0 0 1-13.4 3.6L4 15.5M4 20v-4.5h4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7.2V12l3.2 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.5l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V3.8M5.5 4.5h11.2l-2.4 4.2 2.4 4.3H5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 4.5h11.2l-2.4 4.2 2.4 4.3H5.5z" fill="currentColor" opacity="0.9"/></symbol>
+      <symbol id="i-cake" viewBox="0 0 24 24"><path d="M4.5 20.5V14a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v6.5M3 20.5h18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 16c1.25 1.1 2.5 1.1 3.75 0s2.5-1.1 3.75 0 2.5 1.1 3.75 0 2.5-1.1 3.75 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 12V8.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 2.8c1 1.2 1.7 2.1 1.7 3a1.7 1.7 0 0 1-3.4 0c0-.9.7-1.8 1.7-3z" fill="currentColor"/></symbol>
+      <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="m11.5 9.5 5 5M16.5 9.5l-5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div class="app" id="app">
+    <header class="topbar">
+      <h1 class="topbar-title" id="pageTitle">План</h1>
+      <span class="brand" aria-hidden="true">Планировщик</span>
+      <nav class="nav" id="nav" aria-label="Разделы">
+        <button type="button" class="nav-btn" data-section="plan" aria-current="page">
+          <svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg><span>План</span>
+        </button>
+        <button type="button" class="nav-btn" data-section="shop">
+          <svg class="ic" aria-hidden="true"><use href="#i-cart"/></svg><span>Покупки</span>
+        </button>
+        <button type="button" class="nav-btn" data-section="notes">
+          <svg class="ic" aria-hidden="true"><use href="#i-note"/></svg><span>Заметки</span>
+        </button>
+        <button type="button" class="nav-btn" data-section="birthdays" aria-label="Дни рождения">
+          <svg class="ic" aria-hidden="true"><use href="#i-cake"/></svg><span aria-hidden="true">ДР</span>
+        </button>
+        <button type="button" class="nav-btn" data-section="cycle">
+          <svg class="ic" aria-hidden="true"><use href="#i-cycle"/></svg><span>Цикл</span>
+        </button>
+      </nav>
+      <div class="top-actions">
+        <button type="button" class="btn btn-primary btn-install-top" id="btnInstallTop" aria-label="Установить приложение" hidden>
+          <svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-phone" id="btnPhone" aria-label="Открыть на телефоне" hidden>
+          <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Открыть на телефоне</span>
+        </button>
+        <button type="button" class="icon-btn cloud-btn" id="btnCloud" aria-label="Облако" hidden>
+          <svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg><span class="cloud-dot" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="icon-btn" id="btnText" aria-label="Размер текста">
+          <svg class="ic" aria-hidden="true"><use href="#i-text"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="btnMenu" aria-label="Меню" aria-haspopup="dialog">
+          <svg class="ic" aria-hidden="true"><use href="#i-more"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="banners">
+      <section class="banner banner-install" id="installBanner" hidden aria-label="Установка приложения">
+        <p>Установите приложение, чтобы открывать его с главного экрана телефона.</p>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-primary" id="btnInstall">
+            <svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить</span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="btnInstallLater">Позже</button>
+        </div>
+        <p class="banner-msg" id="installMsg" role="status" hidden></p>
+      </section>
+      <section class="banner banner-update" id="updateBanner" hidden aria-label="Обновление">
+        <p>Доступна новая версия приложения. Ваши записи сохранятся.</p>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-primary" id="btnUpdate">Обновить</button>
+          <button type="button" class="btn btn-ghost" id="btnUpdateLater">Позже</button>
+        </div>
+      </section>
+      <section class="banner" id="backupBanner" hidden aria-label="Резервная копия">
+        <p id="backupBannerText"></p>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-primary" id="btnBackupNow">
+            <svg class="ic" aria-hidden="true"><use href="#i-backup"/></svg><span>Сохранить копию</span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="btnBackupLater">Позже</button>
+        </div>
+      </section>
+      <section class="banner banner-warn" id="storageWarn" hidden role="alert">
+        <p><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg> Хранилище браузера недоступно. Записи будут потеряны после закрытия страницы. Откройте приложение по его постоянной ссылке.</p>
+      </section>
+    </div>
+
+    <main id="main" tabindex="-1">
+      <!-- ================= ПЛАН ================= -->
+      <section class="view" id="view-plan" data-view="plan" aria-labelledby="pageTitle">
+        <div class="plan-controls" id="planControls">
+          <div class="segmented" role="group" aria-label="Режим плана" id="modeSwitch">
+            <button type="button" data-mode="day" aria-pressed="true">День</button>
+            <button type="button" data-mode="week" aria-pressed="false">Неделя</button>
+            <button type="button" data-mode="month" aria-pressed="false">Месяц</button>
+          </div>
+          <div class="datebar" data-datebar="plan">
+            <button type="button" class="icon-btn icon-btn-lg" data-shift="-1" aria-label="Предыдущий день">
+              <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>
+            </button>
+            <button type="button" class="datebar-title" data-pick aria-label="Выбрать дату">
+              <span class="datebar-main"></span>
+              <span class="datebar-sub"></span>
+            </button>
+            <button type="button" class="icon-btn icon-btn-lg" data-shift="1" aria-label="Следующий день">
+              <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
+            </button>
+            <div class="datebar-actions">
+              <button type="button" class="btn btn-outline btn-today" data-today>Сегодня</button>
+              <button type="button" class="btn btn-outline btn-today" data-tomorrow>Завтра</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="split" id="planSplit" data-mode="day">
+          <div class="pane pane-a" id="planPaneA">
+            <!-- День: дела -->
+            <section class="card tasks-card" id="dayTasks" aria-labelledby="dayTasksTitle">
+              <div class="tasks-head">
+                <button type="button" class="btn btn-ghost btn-back-period" id="btnBackPeriod" hidden>
+                  <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span></span>
+                </button>
+                <h2 class="card-title" id="dayTasksTitle" tabindex="-1">План на день</h2>
+                <button type="button" class="btn btn-outline btn-hours" id="btnHours" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span>По часам</span></button>
+                <button type="button" class="btn btn-primary btn-add-task" id="btnAddTask" aria-label="Добавить дело">
+                  <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>
+                </button>
+              </div>
+              <p class="tasks-count" id="tasksCount"></p>
+              <div class="hol-strip" id="dayHoliday" hidden></div>
+              <div class="bd-strip" id="dayBirthdays" hidden></div>
+              <button type="button" class="btn btn-outline btn-move-all" id="btnMoveOverdue" hidden>
+                <svg class="ic" aria-hidden="true"><use href="#i-move"/></svg><span></span>
+              </button>
+              <div class="untimed" id="untimedBox">
+                <ul class="task-list" id="untimedList" aria-label="Дела на день"></ul>
+              </div>
+            </section>
+            <!-- Неделя -->
+            <section class="week-list" id="weekList" aria-label="Дни недели" hidden></section>
+            <!-- Месяц -->
+            <section class="month" id="monthView" aria-label="Календарь месяца" hidden>
+              <div class="month-head" aria-hidden="true">
+                <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+              </div>
+              <div class="month-grid" id="monthGrid"></div>
+              <p class="month-legend">«2 из 5» — выполнено дел из всех на дату. <span class="dot-sample" aria-hidden="true"></span>Точка — есть покупки. <span class="bd-sample" aria-hidden="true"><svg class="ic"><use href="#i-cake"/></svg></span>Торт — день рождения. <span class="hol-sample" aria-hidden="true">7</span>Красное число — выходной, <span class="hol-sample is-star" aria-hidden="true"><svg class="ic"><use href="#i-star"/></svg></span>звезда — праздник (производственный календарь Татарстана). <span id="monthMarkLegend" hidden><span class="plan-mark-sample" aria-hidden="true"></span>Кружок — ваша отметка.</span></p>
+            </section>
+          </div>
+
+          <div class="pane pane-b" id="planPaneB">
+            <h2 class="day-details-title" id="dayDetailsTitle" hidden></h2>
+            <section class="card tasks-card-compact" id="detailTasks" hidden aria-labelledby="detailTasksTitle">
+              <div class="hol-strip" id="detailHoliday" hidden></div>
+              <div class="bd-strip" id="detailBirthdays" hidden></div>
+              <h3 class="card-subtitle" id="detailTasksTitle">Дела</h3>
+              <ul class="detail-list" id="detailList"></ul>
+              <button type="button" class="btn btn-outline" id="btnOpenDay">Открыть день</button>
+            </section>
+            <div class="shop-widget" data-shop="plan"></div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================= ПОКУПКИ ================= -->
+      <section class="view" id="view-shop" data-view="shop" hidden aria-labelledby="pageTitle">
+        <div class="plan-controls">
+          <div class="datebar" data-datebar="shop">
+            <button type="button" class="icon-btn icon-btn-lg" data-shift="-1" aria-label="Предыдущий день">
+              <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>
+            </button>
+            <button type="button" class="datebar-title" data-pick aria-label="Выбрать дату">
+              <span class="datebar-main"></span>
+              <span class="datebar-sub"></span>
+            </button>
+            <button type="button" class="icon-btn icon-btn-lg" data-shift="1" aria-label="Следующий день">
+              <svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
+            </button>
+            <button type="button" class="btn btn-outline btn-today" data-today>Сегодня</button>
+          </div>
+        </div>
+        <div class="shop-page">
+          <div class="shop-widget" data-shop="shop"></div>
+        </div>
+      </section>
+
+      <!-- ================= ЗАМЕТКИ ================= -->
+      <section class="view" id="view-notes" data-view="notes" hidden aria-labelledby="pageTitle">
+        <div class="split notes-split" id="notesSplit">
+          <div class="pane notes-list-pane">
+            <div class="notes-tools">
+              <label class="search">
+                <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+                <span class="visually-hidden">Поиск по заметкам</span>
+                <input type="search" id="noteSearch" placeholder="Поиск" autocomplete="off" enterkeyhint="search">
+              </label>
+              <button type="button" class="btn btn-primary" id="btnNewNote">
+                <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Новая заметка</span>
+              </button>
+            </div>
+            <div class="folder-bar" id="folderBar" role="group" aria-label="Папки"></div>
+            <div class="folder-tools" id="folderTools" hidden>
+              <button type="button" class="btn btn-ghost" id="btnFolderRename"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg><span>Переименовать</span></button>
+              <button type="button" class="btn btn-ghost folder-del" id="btnFolderDelete"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить папку</span></button>
+            </div>
+            <p class="notes-hint" id="notesHint" role="status"></p>
+            <div id="notesList"></div>
+          </div>
+
+          <div class="pane notes-editor-pane" id="notesEditorPane">
+            <div class="editor-empty" id="editorEmpty">
+              <p>Выберите заметку слева или создайте новую.</p>
+            </div>
+            <div class="editor" id="editor" hidden>
+              <div class="editor-head">
+                <button type="button" class="btn btn-ghost btn-back" id="btnEditorBack">
+                  <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg><span>К списку</span>
+                </button>
+                <span class="save-status" id="saveStatus" role="status" aria-live="polite"></span>
+              </div>
+              <label for="noteText" class="visually-hidden">Текст заметки</label>
+              <textarea id="noteText" class="note-text" placeholder="Текст заметки" spellcheck="true" autocapitalize="sentences"></textarea>
+              <div class="note-form" id="noteForm" hidden></div>
+              <label class="note-folder-field" id="noteFolderField">
+                <svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>
+                <span class="visually-hidden">Папка заметки</span>
+                <select id="noteFolder"></select>
+              </label>
+              <div class="editor-actions">
+                <button type="button" class="btn btn-outline" id="btnPinNote" aria-pressed="false">
+                  <svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg><span>Закрепить</span>
+                </button>
+                <button type="button" class="btn btn-danger-outline" id="btnDeleteNote">
+                  <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= ЦИКЛ ================= -->
+      <section class="view" id="view-cycle" data-view="cycle" hidden aria-labelledby="pageTitle">
+        <div class="card cycle-lock" id="cycleLock">
+          <svg class="ic cycle-lock-ic" aria-hidden="true"><use href="#i-lock"/></svg>
+          <h2 class="view-title" id="pinTitle">Введите код</h2>
+          <p class="cycle-lock-hint" id="pinHint"></p>
+          <div class="pin-dots" id="pinDots" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <p class="pin-msg" id="pinMsg" role="status" aria-live="polite"></p>
+          <div class="pin-pad" id="pinPad" role="group" aria-label="Цифры кода">
+            <button type="button" class="pin-key" data-digit="1">1</button>
+            <button type="button" class="pin-key" data-digit="2">2</button>
+            <button type="button" class="pin-key" data-digit="3">3</button>
+            <button type="button" class="pin-key" data-digit="4">4</button>
+            <button type="button" class="pin-key" data-digit="5">5</button>
+            <button type="button" class="pin-key" data-digit="6">6</button>
+            <button type="button" class="pin-key" data-digit="7">7</button>
+            <button type="button" class="pin-key" data-digit="8">8</button>
+            <button type="button" class="pin-key" data-digit="9">9</button>
+            <button type="button" class="pin-key pin-key-text" id="pinForgot">Забыли код?</button>
+            <button type="button" class="pin-key" data-digit="0">0</button>
+            <button type="button" class="pin-key" id="pinBack" aria-label="Стереть цифру"><svg class="ic" aria-hidden="true"><use href="#i-backspace"/></svg></button>
+          </div>
+          <button type="button" class="btn btn-outline" id="pinCancel" hidden>Отмена</button>
+        </div>
+
+        <div class="cycle-layout" id="cycleContent" hidden>
+          <div class="cycle-side">
+            <section class="card cycle-summary" aria-labelledby="cycleSummaryTitle">
+              <h2 class="card-title" id="cycleSummaryTitle">Сводка</h2>
+              <div id="cycleSummary"></div>
+              <div class="cycle-tools">
+                <button type="button" class="btn btn-outline" id="btnCycleSettings"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>Настройки</span></button>
+                <button type="button" class="btn btn-outline" id="btnCycleLock"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span>Закрыть раздел</span></button>
+              </div>
+            </section>
+          </div>
+          <section class="card cycle-cal" aria-labelledby="cycleMonthTitle">
+            <div class="cycle-monthbar">
+              <button type="button" class="icon-btn icon-btn-lg" id="cyclePrev" aria-label="Предыдущий месяц"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+              <h2 class="cycle-month-title" id="cycleMonthTitle"></h2>
+              <button type="button" class="icon-btn icon-btn-lg" id="cycleNext" aria-label="Следующий месяц"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
+            </div>
+            <button type="button" class="btn btn-outline cycle-today" id="cycleToday">Сегодня</button>
+            <div class="month-head" aria-hidden="true">
+              <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+            </div>
+            <div class="month-grid cycle-grid" id="cycleGrid"></div>
+            <ul class="cycle-legend" aria-label="Обозначения">
+              <li><span class="cy-sample cy-period" aria-hidden="true"><svg class="ic"><use href="#i-drop"/></svg></span>Месячные — отмеченные дни</li>
+              <li><span class="cy-sample cy-expected" aria-hidden="true">ожид.</span>Ожидаемые месячные</li>
+              <li><span class="cy-sample cy-fertile" aria-hidden="true">•</span>Фертильные дни</li>
+              <li><span class="cy-sample cy-ovul" aria-hidden="true">О</span>Овуляция</li>
+              <li><span class="cy-sample cy-logged" aria-hidden="true">✎</span>Есть заметка или самочувствие</li>
+            </ul>
+            <p class="cycle-disclaimer">Расчёт примерный. Не является медицинским прогнозом и способом предохранения.</p>
+          </section>
+          <section class="card cycle-history" aria-labelledby="cycleHistoryTitle">
+            <h2 class="card-title" id="cycleHistoryTitle">История циклов</h2>
+            <ol class="cycle-history-list" id="cycleHistory"></ol>
+          </section>
+        </div>
+      </section>
+
+      <!-- ================= ДНИ РОЖДЕНИЯ ================= -->
+      <section class="view" id="view-birthdays" data-view="birthdays" hidden aria-labelledby="pageTitle">
+        <div class="bd-page">
+          <div class="bd-tools">
+            <button type="button" class="btn btn-primary btn-wide" id="btnBdNew"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Добавить день рождения</span></button>
+            <p class="bd-count" id="bdCount"></p>
+          </div>
+          <p class="shop-empty" id="bdEmpty">Дней рождения пока нет. Добавленные записи появятся здесь и в календаре плана — со значком торта.</p>
+          <div class="bd-list" id="bdList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================= ДИАЛОГИ ================= -->
+  <dialog class="dialog" id="dlgConfirm" aria-labelledby="dlgConfirmTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgConfirmTitle" class="dialog-title"></h2>
+      <p id="dlgConfirmText" class="dialog-text"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" id="dlgConfirmCancel">Отмена</button>
+        <button value="ok" class="btn btn-danger" id="dlgConfirmOk">Удалить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgTask" aria-labelledby="dlgTaskTitle">
+    <form method="dialog" class="dialog-body" id="formTask" novalidate>
+      <h2 id="dlgTaskTitle" class="dialog-title">Новое дело</h2>
+      <p class="dialog-note" id="dlgTaskDate" hidden></p>
+      <label class="field">
+        <span class="field-label">Что сделать</span>
+        <input type="text" id="taskTitle" autocomplete="off" enterkeyhint="done" maxlength="300">
+      </label>
+      <div class="field-row" data-dated>
+        <label class="field">
+          <span class="field-label" id="taskDateLabel">Дата</span>
+          <input type="date" id="taskDate">
+        </label>
+        <label class="field">
+          <span class="field-label">Время</span>
+          <select id="taskTime"></select>
+        </label>
+      </div>
+      <div class="field">
+        <label class="check-row check-imp" for="taskImportant">
+          <input type="checkbox" id="taskImportant">
+          <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
+          <svg class="ic imp-flag" aria-hidden="true"><use href="#i-flag"/></svg><span>Важное дело</span>
+        </label>
+      </div>
+      <div class="field remind-field" id="taskRemindField" hidden>
+        <label class="check-row" for="taskRemind">
+          <input type="checkbox" id="taskRemind">
+          <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
+          <span>Напомнить за 15 минут</span>
+        </label>
+        <p class="dialog-note" id="taskRemindHint">Звук и окно с напоминанием — только пока приложение открыто.</p>
+      </div>
+      <label class="field" id="taskRepeatField" data-dated>
+        <span class="field-label">Повтор</span>
+        <select id="taskRepeat">
+          <option value="">Не повторять</option>
+          <option value="daily">Каждый день</option>
+          <option value="weekdays">По будням (Пн–Пт)</option>
+          <option value="days">По дням недели</option>
+          <option value="monthly">Каждый месяц</option>
+        </select>
+      </label>
+      <p class="dialog-note" id="taskRepeatHint" hidden></p>
+      <div class="field" id="taskDaysField" hidden>
+        <span class="field-label">Дни недели</span>
+        <div class="day-toggles" id="taskDays" role="group" aria-label="Дни недели"></div>
+      </div>
+      <div class="field" id="taskUntilField" hidden>
+        <span class="field-label">Окончание повторов</span>
+        <select id="taskUntilMode" aria-label="Окончание повторов">
+          <option value="">Без срока</option>
+          <option value="date">До даты</option>
+        </select>
+        <input type="date" id="taskUntil" aria-label="Дата окончания повторов" hidden>
+      </div>
+      <p class="dialog-note" id="taskEditNote" hidden>Изменения применяются ко всем повторам.</p>
+      <p class="field-error" id="taskError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" formnovalidate>Отмена</button>
+        <button value="ok" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgDelRepeat" aria-labelledby="dlgDelRepeatTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgDelRepeatTitle" class="dialog-title">Удалить повторяющееся дело?</h2>
+      <p class="dialog-text" id="dlgDelRepeatText"></p>
+      <div class="menu-list">
+        <button value="one" class="menu-item menu-item-danger"><span>Только в этот день</span></button>
+        <button value="future" class="menu-item menu-item-danger" id="delRepeatFuture"><span>В этот и следующие дни</span></button>
+        <button value="all" class="menu-item menu-item-danger"><span>Все повторы</span></button>
+      </div>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" id="delRepeatCancel">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgReminder" aria-labelledby="dlgReminderTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 class="dialog-title" id="dlgReminderTitle"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg> Скоро начало</h2>
+      <ul class="reminder-list" id="reminderList"></ul>
+      <div class="dialog-actions">
+        <button value="ok" class="btn btn-primary">Хорошо</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgTaskItem" aria-labelledby="dlgTaskItemTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgTaskItemTitle" class="dialog-title">Дело</h2>
+      <p class="dialog-text item-name" id="dlgTaskItemName"></p>
+      <div class="menu-list">
+        <button value="imp" class="menu-item" id="taskMenuImp"><svg class="ic imp-flag" aria-hidden="true"><use href="#i-flag"/></svg><span>Отметить как важное</span></button>
+        <button value="move" class="menu-item" id="taskMenuMove"><svg class="ic" aria-hidden="true"><use href="#i-move"/></svg><span>Перенести на завтра</span></button>
+        <button value="edit" class="menu-item"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg><span>Изменить</span></button>
+        <button value="del" class="menu-item menu-item-danger"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить</span></button>
+      </div>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgFinish" aria-labelledby="dlgFinishTitle">
+    <form method="dialog" class="dialog-body" id="formFinish" novalidate>
+      <h2 id="dlgFinishTitle" class="dialog-title">Покупки окончены</h2>
+      <p class="dialog-text" id="dlgFinishText"></p>
+      <div class="menu-list">
+        <button value="move" class="menu-item" id="finishMove"><svg class="ic" aria-hidden="true"><use href="#i-move"/></svg><span></span></button>
+        <button value="drop" class="menu-item menu-item-danger"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить и некупленные</span></button>
+      </div>
+      <div class="field">
+        <span class="field-label" id="finishDateLabel">Или перенести на дату</span>
+        <div class="finish-date-row">
+          <input type="date" id="finishDate" aria-labelledby="finishDateLabel">
+          <button value="date" class="btn btn-outline">Перенести</button>
+        </div>
+      </div>
+      <p class="field-error" id="finishError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" formnovalidate>Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgItem" aria-labelledby="dlgItemTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgItemTitle" class="dialog-title">Покупка</h2>
+      <p class="dialog-text item-name" id="dlgItemName"></p>
+      <div class="menu-list">
+        <button value="edit" class="menu-item"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg><span>Изменить название</span></button>
+        <button value="del" class="menu-item menu-item-danger"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить</span></button>
+      </div>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgEditPurchase" aria-labelledby="dlgEditTitle">
+    <form method="dialog" class="dialog-body" id="formEditPurchase">
+      <h2 id="dlgEditTitle" class="dialog-title">Изменить покупку</h2>
+      <label class="field">
+        <span class="field-label">Название</span>
+        <input type="text" id="editPurchaseInput" autocomplete="off" enterkeyhint="done" maxlength="300">
+      </label>
+      <p class="field-error" id="editPurchaseError" hidden>Название не может быть пустым.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" formnovalidate>Отмена</button>
+        <button value="ok" class="btn btn-primary" id="editPurchaseSave">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgText" aria-labelledby="dlgTextTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgTextTitle" class="dialog-title">Размер текста</h2>
+      <div class="scale-row">
+        <button type="button" class="btn btn-outline btn-scale" id="btnSmaller" aria-label="Уменьшить текст на 10%">−</button>
+        <output class="scale-value" id="scaleValue" aria-live="polite">100%</output>
+        <button type="button" class="btn btn-outline btn-scale" id="btnBigger" aria-label="Увеличить текст на 10%">+</button>
+      </div>
+      <div class="scale-bar" aria-hidden="true"><span id="scaleFill"></span></div>
+      <button type="button" class="btn btn-ghost scale-reset" id="btnScaleReset">100% — обычный размер</button>
+      <p class="text-sample" id="textSample">Хлеб, молоко, яблоки. Позвонить маме в 18:00.</p>
+      <p class="dialog-note" id="scaleSaved">Размер меняется сразу и сохраняется сам — до следующего изменения.</p>
+      <div class="dialog-actions">
+        <button value="ok" class="btn btn-primary">Готово</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgTheme" aria-labelledby="dlgThemeTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgThemeTitle" class="dialog-title">Тема оформления</h2>
+      <div class="theme-options" id="themeOptions" role="radiogroup" aria-label="Тема">
+        <button type="button" class="theme-opt" role="radio" data-theme-opt="light" aria-checked="true"><span class="theme-swatch sw-light" aria-hidden="true"><i></i></span><span>Светлая</span><span class="theme-check"></span></button>
+        <button type="button" class="theme-opt" role="radio" data-theme-opt="dark" aria-checked="false"><span class="theme-swatch sw-dark" aria-hidden="true"><i></i></span><span>Тёмная</span><span class="theme-check"></span></button>
+        <button type="button" class="theme-opt" role="radio" data-theme-opt="system" aria-checked="false"><span class="theme-swatch sw-auto" aria-hidden="true"><i></i></span><span>Как в телефоне</span><span class="theme-check"></span></button>
+      </div>
+      <p class="dialog-note">«Как в телефоне» — тема сама меняется вместе с ночным режимом устройства. Выбор сохраняется сам — до следующего изменения.</p>
+      <div class="dialog-actions">
+        <button value="ok" class="btn btn-primary">Готово</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgMenu" aria-labelledby="dlgMenuTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dlgMenuTitle" class="dialog-title">Меню</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="menu-list">
+        <button type="button" class="menu-item" id="menuText"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span>Размер текста</span></button>
+        <button type="button" class="menu-item" id="menuTheme"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span>Тема: светлая или тёмная</span></button>
+        <button type="button" class="menu-item" id="menuInstall"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить приложение</span></button>
+        <button type="button" class="menu-item" id="menuPhone"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Открыть на телефоне</span></button>
+        <button type="button" class="menu-item" id="menuSync"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg><span>Синхронизация</span></button>
+        <button type="button" class="menu-item" id="menuBackup"><svg class="ic" aria-hidden="true"><use href="#i-backup"/></svg><span>Резервная копия</span></button>
+        <button type="button" class="menu-item" id="menuAbout"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Где хранятся записи</span></button>
+      </div>
+      <p class="dialog-note" id="versionInfo"></p>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgInstallHelp" aria-labelledby="dlgInstallHelpTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dlgInstallHelpTitle" class="dialog-title">Как установить</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="help-text">
+        <p>Этот браузер не разрешает приложению установиться одной кнопкой. Добавьте его вручную — это займёт несколько секунд.</p>
+        <h3>Chrome на Android</h3>
+        <ol>
+          <li>Нажмите меню <b>⋮</b> справа вверху.</li>
+          <li>Выберите «Добавить на главный экран» или «Установить приложение».</li>
+          <li>Подтвердите установку.</li>
+        </ol>
+        <h3>Samsung Internet</h3>
+        <ol>
+          <li>Нажмите меню <b>≡</b> внизу.</li>
+          <li>Выберите «Добавить страницу на» → «Главный экран».</li>
+          <li>Подтвердите добавление.</li>
+        </ol>
+        <h3>iPhone и iPad (Safari)</h3>
+        <ol>
+          <li>Нажмите кнопку «Поделиться».</li>
+          <li>Выберите «На экран “Домой”».</li>
+        </ol>
+        <p class="muted-strong">Названия пунктов могут немного отличаться в зависимости от версии браузера.</p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-close>Понятно</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgPhone" aria-labelledby="dlgPhoneTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dlgPhoneTitle" class="dialog-title">Открыть на телефоне</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="dialog-text">Наведите камеру телефона на код. Откроется приложение — нажмите «Сохранить», чтобы установить его.</p>
+      <div class="qr" id="qrBox" role="img" aria-label="QR-код ссылки на приложение"></div>
+      <label class="field">
+        <span class="field-label">Ссылка</span>
+        <input type="text" id="appLink" readonly>
+      </label>
+      <p class="banner-msg" id="copyMsg" role="status" hidden></p>
+      <p class="dialog-note">QR-код передаёт только адрес приложения. Записи с этого устройства на телефон не переносятся.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" id="btnCopyLink">
+          <svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Копировать ссылку</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgBackup" aria-labelledby="dlgBackupTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dlgBackupTitle" class="dialog-title">Резервная копия</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="help-text">
+        <p>Записи хранятся только на этом телефоне. Копия — один небольшой файл со всеми делами, покупками, заметками и днями рождения.</p>
+        <p>Отправьте его себе в мессенджер или на почту. Если телефон потеряется или сломается, откройте приложение на новом и восстановите записи из этого файла.</p>
+      </div>
+      <p class="dialog-note" id="backupInfo"></p>
+      <div class="field" id="backupCycleField" hidden>
+        <label class="check-row" for="backupWithCycle">
+          <input type="checkbox" id="backupWithCycle" checked>
+          <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
+          <span>Включить данные цикла</span>
+        </label>
+        <p class="dialog-note" id="backupCycleNote">Файл копии не защищён кодом раздела.</p>
+      </div>
+      <div class="menu-list">
+        <button type="button" class="menu-item" id="btnBackupSave"><svg class="ic" aria-hidden="true"><use href="#i-backup"/></svg><span>Сохранить копию</span></button>
+        <button type="button" class="menu-item" id="btnBackupRestore"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>Восстановить из файла</span></button>
+      </div>
+      <input type="file" id="backupFile" accept=".json,.txt,application/json,text/plain" class="visually-hidden" tabindex="-1" aria-hidden="true">
+      <p class="banner-msg" id="backupMsg" role="status" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgSync" aria-labelledby="dlgSyncTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dlgSyncTitle" class="dialog-title">Синхронизация</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <section class="sync-sec" aria-labelledby="cloudTitle">
+        <h3 class="sync-sec-title" id="cloudTitle"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Автоматически через облако</h3>
+        <div id="cloudBox"></div>
+      </section>
+      <section class="sync-sec" aria-labelledby="fileSyncTitle">
+      <h3 class="sync-sec-title" id="fileSyncTitle"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg>Вручную файлом</h3>
+      <p class="sync-device" id="syncDevice"></p>
+      <div class="sync-actions">
+        <button type="button" class="btn btn-primary" id="btnSyncSend"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>Отправить записи</span></button>
+        <button type="button" class="btn btn-outline" id="btnSyncReceive"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Принять записи</span></button>
+      </div>
+      <p class="sync-msg" id="syncMsg" role="status" hidden></p>
+      <div class="field" id="syncCycleField" hidden>
+        <label class="check-row" for="syncWithCycle">
+          <input type="checkbox" id="syncWithCycle" checked>
+          <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
+          <span>Включить данные цикла</span>
+        </label>
+        <p class="dialog-note" id="syncCycleNote"></p>
+      </div>
+      <ol class="sync-steps">
+        <li>Здесь — «Отправить записи»: файл уйдёт в мессенджер, на почту или в «Файлы».</li>
+        <li>На другом устройстве — «Принять записи» и выберите этот файл.</li>
+      </ol>
+      <p class="dialog-note">Новое добавится, изменённое обновится, удалённое удалится. Если запись меняли на обоих устройствах, останется более поздняя правка. Чтобы изменения пришли и сюда, повторите в обратную сторону.</p>
+      <input type="file" id="syncFile" accept=".json,.txt,application/json,text/plain" class="visually-hidden" tabindex="-1" aria-hidden="true">
+      <p class="dialog-note" id="syncInfo"></p>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgAbout" aria-labelledby="dlgAboutTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dlgAboutTitle" class="dialog-title">Где хранятся записи</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="help-text">
+        <p>Все записи хранятся только на этом устройстве, в памяти браузера. Регистрации и синхронизации нет.</p>
+        <p>После первого открытия приложение работает без интернета.</p>
+        <h3>Записи могут пропасть, если</h3>
+        <ul>
+          <li>очистить данные сайта или браузера;</li>
+          <li>открыть приложение в другом браузере или профиле;</li>
+          <li>открыть приложение по другому адресу.</li>
+        </ul>
+        <p>Открытие приложения на другом устройстве не переносит записи. Чтобы не потерять записи и перенести их на новый телефон, сохраняйте резервную копию: Меню → «Резервная копия».</p>
+      </div>
+      <p class="dialog-note" id="storageInfo"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-close>Понятно</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgDate" aria-labelledby="dlgDateTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="dlgDateTitle" class="dialog-title">Выбрать дату</h2>
+      <label class="field">
+        <span class="field-label">Дата</span>
+        <input type="date" id="dateInput">
+      </label>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Отмена</button>
+        <button value="ok" class="btn btn-primary">Перейти</button>
+      </div>
+    </form>
+  </dialog>
+
+
+  <dialog class="dialog" id="dlgCycleDay" aria-labelledby="cycleDayTitle">
+    <form method="dialog" class="dialog-body" id="formCycleDay">
+      <div class="dialog-head">
+        <h2 id="cycleDayTitle" class="dialog-title"></h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="dialog-text" id="cycleDayStatus"></p>
+      <div class="cycle-actions">
+        <button type="button" class="btn btn-primary" data-act="start"><svg class="ic" aria-hidden="true"><use href="#i-drop"/></svg><span>Начались</span></button>
+        <button type="button" class="btn btn-outline" data-act="end"><span>Закончились</span></button>
+        <button type="button" class="btn btn-outline" data-act="toggle" id="cycleToggle"><span>Отметить день</span></button>
+      </div>
+      <fieldset class="chips-field" id="cycleFlowField">
+        <legend class="field-label">Обильность</legend>
+        <div class="chips" data-group="flow" data-single="true">
+          <button type="button" class="chip" data-value="light"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Слабо</span></button>
+          <button type="button" class="chip" data-value="medium"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Средне</span></button>
+          <button type="button" class="chip" data-value="heavy"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Сильно</span></button>
+        </div>
+      </fieldset>
+      <fieldset class="chips-field">
+        <legend class="field-label">Самочувствие</legend>
+        <div class="chips" data-group="symptoms">
+          <button type="button" class="chip" data-value="pain"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Боль</span></button>
+          <button type="button" class="chip" data-value="fatigue"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Усталость</span></button>
+          <button type="button" class="chip" data-value="headache"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Головная боль</span></button>
+        </div>
+      </fieldset>
+      <fieldset class="chips-field">
+        <legend class="field-label">Настроение</legend>
+        <div class="chips" data-group="mood" data-single="true">
+          <button type="button" class="chip" data-value="good"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Хорошее</span></button>
+          <button type="button" class="chip" data-value="normal"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Обычное</span></button>
+          <button type="button" class="chip" data-value="bad"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Плохое</span></button>
+        </div>
+      </fieldset>
+      <label class="field">
+        <span class="field-label">Заметка</span>
+        <textarea id="cycleNote" rows="2" maxlength="500"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Отмена</button>
+        <button value="ok" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgCycleSettings" aria-labelledby="cycleSettingsTitle">
+    <form method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="cycleSettingsTitle" class="dialog-title">Настройки раздела «Цикл»</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="field">
+        <span class="field-label">Обычная длина цикла</span>
+        <select id="cycleSetLen"></select>
+      </label>
+      <label class="field">
+        <span class="field-label">Обычная длительность месячных</span>
+        <select id="cycleSetPeriod"></select>
+      </label>
+      <p class="dialog-note" id="cycleSetHint"></p>
+      <label class="field">
+        <span class="field-label">Напоминание о месячных</span>
+        <select id="cycleSetRemind">
+          <option value="0">Выключено</option>
+          <option value="1">За 1 день</option>
+          <option value="2">За 2 дня</option>
+          <option value="3">За 3 дня</option>
+        </select>
+      </label>
+      <p class="dialog-note">Только пока приложение открыто. Текст напоминания нейтральный.</p>
+      <label class="check-row" for="cycleSetPlan">
+        <input type="checkbox" id="cycleSetPlan">
+        <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
+        <span>Показывать ожидаемые дни в «Плане»</span>
+      </label>
+      <p class="dialog-note">В месяце плана — маленький кружок, без подписей.</p>
+      <div class="menu-list">
+        <button type="button" class="menu-item" id="btnCyclePinChange"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span>Сменить код</span></button>
+        <button type="button" class="menu-item menu-item-danger" id="btnCycleReset"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Сбросить код и данные цикла</span></button>
+      </div>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Отмена</button>
+        <button value="ok" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgCycleReminder" aria-labelledby="cycleReminderTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 class="dialog-title" id="cycleReminderTitle"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg> Напоминание</h2>
+      <p class="dialog-text">Напоминание из планировщика. Откройте раздел «Цикл».</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Хорошо</button>
+        <button value="open" class="btn btn-primary">Открыть раздел</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog sheet" id="dlgGrid" aria-labelledby="gridTitle">
+    <div class="sheet-body">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="gridTitle">По часам</h2>
+          <p class="dialog-note" id="gridSub"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="dialog-note">Нажмите на время, чтобы добавить дело.</p>
+      <div class="timegrid" id="timeGrid" tabindex="-1" aria-label="Дела по времени, 9:00–19:00"></div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="dlgNoteMenu" aria-labelledby="noteMenuTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 id="noteMenuTitle" class="dialog-title">Заметка</h2>
+      <p class="dialog-text item-name" id="noteMenuName"></p>
+      <div class="menu-list">
+        <button value="open" class="menu-item"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg><span>Открыть и изменить</span></button>
+        <button value="pin" class="menu-item" id="noteMenuPin"></button>
+        <button value="up" class="menu-item" id="noteMenuUp"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg><span>Переместить выше</span></button>
+        <button value="down" class="menu-item" id="noteMenuDown"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg><span>Переместить ниже</span></button>
+      </div>
+      <p class="dialog-note" id="noteMenuHint" hidden>Порядок можно менять, когда поиск пуст.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgFolder" aria-labelledby="folderDlgTitle">
+    <form method="dialog" class="dialog-body" id="formFolder" novalidate>
+      <h2 id="folderDlgTitle" class="dialog-title">Новая папка</h2>
+      <label class="field">
+        <span class="field-label">Название</span>
+        <input type="text" id="folderName" autocomplete="off" enterkeyhint="done" maxlength="40" autocapitalize="sentences" placeholder="например, Работа">
+      </label>
+      <label class="field">
+        <span class="field-label">Поля заметок в папке</span>
+        <select id="folderKind">
+          <option value="plain">Обычные заметки</option>
+          <option value="movie">Фильмы: 2 поля</option>
+          <option value="recipe">Рецепты: 4 поля</option>
+        </select>
+      </label>
+      <p class="dialog-note" id="folderKindNote">Фильмы — название и описание. Рецепты — название, продукты, рецепт и ссылка на сайт.</p>
+      <p class="field-error" id="folderError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-outline" formnovalidate>Отмена</button>
+        <button value="ok" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgBirthday" aria-labelledby="bdDlgTitle">
+    <form method="dialog" class="dialog-body" id="formBirthday" novalidate>
+      <h2 id="bdDlgTitle" class="dialog-title">Новый день рождения</h2>
+      <label class="field">
+        <span class="field-label">Имя</span>
+        <input type="text" id="bdName" autocomplete="off" enterkeyhint="done" maxlength="120" autocapitalize="words">
+      </label>
+      <div class="field-row bd-date-row">
+        <label class="field">
+          <span class="field-label">День</span>
+          <select id="bdDay"></select>
+        </label>
+        <label class="field">
+          <span class="field-label">Месяц</span>
+          <select id="bdMonth"></select>
+        </label>
+      </div>
+      <p class="dialog-note" id="bdLeapHint" hidden>В невисокосный год день рождения будет отмечен 28 февраля.</p>
+      <label class="field">
+        <span class="field-label">Год рождения <span class="field-opt">— необязательно</span></span>
+        <input type="text" id="bdYear" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="например, 1985">
+      </label>
+      <label class="field">
+        <span class="field-label">Заметка <span class="field-opt">— необязательно</span></span>
+        <input type="text" id="bdNote" autocomplete="off" maxlength="300" placeholder="подарок, телефон…">
+      </label>
+      <div class="field remind-field">
+        <label class="check-row" for="bdRemind">
+          <input type="checkbox" id="bdRemind">
+          <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
+          <span>Напомнить накануне и в день</span>
+        </label>
+        <p class="dialog-note" id="bdRemindHint"></p>
+      </div>
+      <p class="field-error" id="bdError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button value="delete" class="btn btn-danger-outline bd-del" id="bdDelete" formnovalidate hidden><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Удалить</span></button>
+        <button value="cancel" class="btn btn-outline" formnovalidate>Отмена</button>
+        <button value="ok" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgBdReminder" aria-labelledby="bdReminderTitle">
+    <form method="dialog" class="dialog-body">
+      <h2 class="dialog-title rem-title-row" id="bdReminderTitle"><svg class="ic" aria-hidden="true"><use href="#i-cake"/></svg> Дни рождения</h2>
+      <ul class="reminder-list" id="bdReminderList"></ul>
+      <div class="dialog-actions">
+        <button value="ok" class="btn btn-primary">Хорошо</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./vendor/qrcode.js?v=2026.11.02-dr22" defer></script>
+  <script type="module" src="./app.js?v=2026.11.02-dr22"></script>
+</body>
+</html>

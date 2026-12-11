@@ -1,0 +1,38 @@
+{
+  "format": "planner-backup",
+  "version": 1,
+  "exportedAt": "2026-11-02T09:00:00.000Z",
+  "data": {
+    "tasks": [
+      { "id": "t1", "date": "2026-11-02", "title": "Дело эталона", "time": "09:00", "done": false, "seq": 1, "createdAt": 1762090000000, "_mt": 1762090000000, "device": "devA" }
+    ],
+    "purchases": [],
+    "notes": [
+      { "id": "n1", "text": "Заметка-фильм", "kind": "movie", "fields": { "title": "Старый фильм", "desc": "Описание" }, "folderId": "fMovies", "pinned": false, "order": 0, "createdAt": 1762090000000, "updatedAt": 1762090000000, "_mt": 1762090000000 },
+      { "id": "n2", "text": "Заметка-рецепт", "kind": "recipe", "fields": { "title": "Старый рецепт", "products": "Мука — 500 г", "recipe": "Замесить.", "url": "https://example.com/r1" }, "folderId": "fRecipes", "pinned": false, "order": 1, "createdAt": 1762090000000, "updatedAt": 1762090000000 },
+      { "id": "n3", "text": "Удалённая запись-надгробие", "deleted": true, "_mt": 1762091000000 }
+    ],
+    "noteFolders": [
+      { "id": "fMovies", "name": "Фильмы", "kind": "movie", "createdAt": 1762090000000 },
+      { "id": "fRecipes", "name": "Рецепты", "kind": "recipe", "createdAt": 1762090000000 }
+    ],
+    "birthdays": [
+      { "id": "b1", "name": "Тест Эталон", "date": "1962-12-14", "remind": true, "createdAt": 1762090000000 }
+    ],
+    "vacations": [],
+    "cycle": [
+      { "id": "2026-10-01", "date": "2026-10-01", "period": true },
+      { "id": "2026-10-02", "date": "2026-10-02", "period": true },
+      { "id": "2026-10-05", "date": "2026-10-05", "wellbeing": "хорошо", "note": "тест" }
+    ]
+  },
+  "cycle": {
+    "pinHash": "AAAAAAAAAAAAAAAAAAAAAA==.MTUwMDAwLjEyMzQ=",
+    "pinIter": 150000,
+    "periodDays": 5,
+    "cycleDays": 29
+  },
+  "deleted": [
+    { "s": "notes", "id": "n3", "_mt": 1762091000000 }
+  ]
+}

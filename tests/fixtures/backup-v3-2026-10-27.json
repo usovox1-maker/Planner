@@ -1,0 +1,23 @@
+{
+  "format": "planner-backup",
+  "version": 1,
+  "exportedAt": "2026-10-27T05:45:00.000Z",
+  "data": {
+    "tasks": [
+      { "id": "t1", "date": "2026-10-26", "title": "Старый плановый дело", "time": "09:30", "done": true, "seq": 1, "createdAt": 1761500000000 },
+      { "id": "t2", "date": "2026-10-28", "title": "Повторяющееся дело", "time": null, "done": false, "repeat": { "kind": "weekdays" }, "doneDates": ["2026-10-26"], "skip": ["2026-10-27"], "seq": 2, "createdAt": 1761500001000 },
+      { "id": "t3", "date": null, "vacationId": "v1", "title": "Свободное дело отпуска", "time": null, "done": false, "seq": 3, "createdAt": 1761500002000 },
+      { "id": "t4", "date": "2026-10-29", "title": "Перенесённое дело", "time": "12:00", "done": false, "movedFrom": "t2", "seq": 4, "createdAt": 1761500003000, "unknownField": "сохранить-меня" }
+    ],
+    "purchases": [
+      { "id": "p1", "date": "2026-10-26", "title": "Хлеб", "bought": true, "seq": 1, "createdAt": 1761500000000 },
+      { "id": "p2", "date": "2026-10-26", "title": "Молоко", "bought": false, "seq": 2, "createdAt": 1761500001000 }
+    ],
+    "notes": [
+      { "id": "n1", "text": "Старая заметка\nвторая строка", "pinned": true, "order": 0, "createdAt": 1761500000000, "updatedAt": 1761500100000 }
+    ],
+    "vacations": [
+      { "id": "v1", "start": "2026-10-28", "end": "2026-11-04", "createdAt": 1761500000000 }
+    ]
+  }
+}
