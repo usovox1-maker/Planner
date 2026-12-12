@@ -1,7 +1,15 @@
 // Локальная база IndexedDB с миграциями. Данные не покидают устройство.
 
 const DB_NAME = 'planner';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
+
+/** Все известные хранилища и их ключи. Используется для страховочного досоздания. */
+const KNOWN_STORES = {
+  purchases: 'id', notes: 'id', meta: 'key', tasks: 'id', vacations: 'id',
+  cycle: 'id', birthdays: 'id', noteFolders: 'id',
+  recipes: 'id', movies: 'id', movieGenres: 'id', media: 'id',
+};
+const DATE_INDEXED = ['tasks', 'purchases'];
 
 /**
  * Миграции: ключ — версия, до которой обновляемся.
@@ -35,11 +43,36 @@ const MIGRATIONS = {
     // папки заметок
     if (!db.objectStoreNames.contains('noteFolders')) db.createObjectStore('noteFolders', { keyPath: 'id' });
   },
+  // v6: рецепты, фильмы, пользовательские жанры фильмов и локальные медиа (фото, постеры).
+  6(db) {
+    if (!db.objectStoreNames.contains('recipes')) db.createObjectStore('recipes', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('movies')) db.createObjectStore('movies', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('movieGenres')) db.createObjectStore('movieGenres', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
+  },
 };
+
+/**
+ * Страховка: на устройстве может быть база с другой историей версий
+ * (например, без хранилища cycle при той же версии схемы). Досоздаём
+ * отсутствующие хранилища и индексы, ничего не удаляя.
+ */
+function ensureStores(db, transaction) {
+  for (const [name, keyPath] of Object.entries(KNOWN_STORES)) {
+    if (!db.objectStoreNames.contains(name)) {
+      const os = db.createObjectStore(name, { keyPath });
+      if (DATE_INDEXED.includes(name)) os.createIndex('by_date', 'date', { unique: false });
+    }
+  }
+  for (const name of DATE_INDEXED) {
+    const os = transaction.objectStore(name);
+    if (!os.indexNames.contains('by_date')) os.createIndex('by_date', 'date', { unique: false });
+  }
+}
 
 let dbPromise = null;
 let memoryMode = false;
-const mem = { purchases: new Map(), notes: new Map(), meta: new Map(), tasks: new Map(), vacations: new Map(), cycle: new Map(), birthdays: new Map(), noteFolders: new Map() };
+const mem = {}; for (const s of Object.keys(KNOWN_STORES)) mem[s] = new Map();
 
 export function isMemoryMode() {
   return memoryMode;
@@ -60,6 +93,7 @@ function openDb() {
       for (let v = ev.oldVersion + 1; v <= DB_VERSION; v++) {
         MIGRATIONS[v]?.(db, req.transaction);
       }
+      ensureStores(db, req.transaction);
     };
     req.onsuccess = () => {
       const db = req.result;
