@@ -865,51 +865,6 @@ export function folderNameError(name, folders, exceptId = null) {
   return '';
 }
 
-/* ================= Синхронизация файлом ================= */
-
-/**
- * Объединить записи этого устройства с записями из файла другого устройства.
- * Для каждой записи побеждает более поздняя правка (_mt); удаление побеждает,
- * если оно сделано позже последней правки. Записи без отметки считаются старыми (0).
- * local/remote — { хранилище: [записи] }; stores — какие хранилища объединять.
- * Возвращает { puts, dels, tombs, stats: { added, updated, removed } } — изменения для ЭТОГО устройства.
- */
-export function mergeSync({ local, localTombs = [], remote, remoteTombs = [], stores }) {
-  const tomb = new Map();
-  for (const t of [...localTombs, ...remoteTombs]) {
-    const k = t.s + '\u0000' + t.id;
-    if (!tomb.has(k) || tomb.get(k).at < t.at) tomb.set(k, { s: t.s, id: t.id, at: t.at });
-  }
-  const puts = {}, dels = {};
-  const stats = { added: 0, updated: 0, removed: 0 };
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  for (const s of stores) {
-    if (!Array.isArray(remote[s])) continue;
-    const L = new Map((local[s] || []).map((r) => [r.id, r]));
-    const R = new Map(remote[s].map((r) => [r.id, r]));
-    const ids = new Set([...L.keys(), ...R.keys()]);
-    for (const k of tomb.values()) if (k.s === s) ids.add(k.id);
-    for (const id of ids) {
-      const l = L.get(id), r = R.get(id);
-      const lm = l ? Number(l._mt) || 0 : -1;
-      const rm = r ? Number(r._mt) || 0 : -1;
-      const win = rm > lm ? r : l;
-      const wm = Math.max(lm, rm);
-      const t = tomb.get(s + '\u0000' + id);
-      const deleted = !win || (t && t.at >= wm);
-      if (deleted) {
-        if (l) { (dels[s] ||= []).push(id); stats.removed++; }
-        continue;
-      }
-      if (win === r && !(l && same(l, r))) {
-        (puts[s] ||= []).push(r);
-        if (l) stats.updated++; else stats.added++;
-      }
-    }
-  }
-  return { puts, dels, tombs: [...tomb.values()], stats };
-}
-
 /* ================= Производственный календарь (Республика Татарстан) ================= */
 // Источники: постановления Правительства РФ о переносе выходных на 2026 и 2027 годы
 // (на 2027 — № 1187 от 17.09.2026), Указ Раиса РТ от 17.01.2026 № 17 (даты Ураза- и Курбан-байрама 2026),

@@ -9,7 +9,7 @@ import {
   isTaskTime, gridSlots, dueReminders, reminderKey, REMIND_BEFORE_MIN, timeToMin, sortTasks, currentSlot, addMonths,
   occursOn, isDoneOn, isOverdue, vacationOn, vacationOverlaps, sortVacations, repeatLabel, formatRange, daysBetween,
   moveTarget, moveTargetLabel, planTaskMove, makeBackup, parseBackup, backupDue, BACKUP_STORES,
-  sortFolders, notesInFolder, folderNameError, mergeSync, prodDay,
+  sortFolders, notesInFolder, folderNameError, prodDay,
   NOTE_KINDS, folderKind, composeNoteText, parseNoteFields, normalizeUrl,
 } from './logic.js';
 
@@ -2298,200 +2298,6 @@ function setupBackup() {
   updateBackupBanner();
 }
 
-/* ================= Синхронизация файлом ================= */
-
-const deviceLabel = () => (isPhone() ? 'Телефон' : 'Компьютер');
-const deviceGen = (d) => (d === 'Телефон' ? 'с телефона' : d === 'Компьютер' ? 'с компьютера' : d ? `из файла «${d}»` : 'с другого устройства');
-
-function syncMsg(text, error = false) {
-  const m = $('#syncMsg');
-  m.textContent = text;
-  m.hidden = !text;
-  m.classList.toggle('is-error', error);
-}
-
-function updateSyncInfo() {
-  let info = null;
-  try { info = JSON.parse(ls.get('planner.lastSync') || 'null'); } catch {}
-  const when = (t) => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-  const parts = [];
-  if (info?.sent) parts.push(`Отправлено: ${when(info.sent)}.`);
-  if (info?.received) parts.push(`Принято ${deviceGen(info.from)}: ${when(info.received)}.`);
-  $('#syncInfo').textContent = parts.join(' ') || 'Синхронизации ещё не было.';
-}
-
-function markSync(patch) {
-  let info = {};
-  try { info = JSON.parse(ls.get('planner.lastSync') || '{}') || {}; } catch {}
-  ls.set('planner.lastSync', JSON.stringify({ ...info, ...patch }));
-  updateSyncInfo();
-}
-
-/** Отдать файл: на телефоне — «Поделиться», иначе — скачать. Возвращает 'shared' | 'saved' | 'cancel' */
-async function deliverFile(json, name, title) {
-  const candidates = [
-    new File([json], name, { type: 'application/json' }),
-    new File([json], name.replace(/\.json$/, '.txt'), { type: 'text/plain' }),
-  ];
-  const shareable = navigator.canShare && candidates.find((f) => { try { return navigator.canShare({ files: [f] }); } catch { return false; } });
-  if (shareable && isPhone()) {
-    try {
-      await navigator.share({ files: [shareable], title });
-      return 'shared';
-    } catch (e) {
-      if (e && e.name === 'AbortError') return 'cancel';
-    }
-  }
-  const url = URL.createObjectURL(candidates[0]);
-  const a = el('a', { href: url, download: name, hidden: true });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-  return 'saved';
-}
-
-async function sendSync() {
-  syncMsg('');
-  await flushSave();
-  const withCycle = data.cycle.length > 0 && cycle.isUnlocked() && $('#syncWithCycle').checked;
-  let deleted = [];
-  try { deleted = await db.getTombstones(); } catch {}
-  const now = new Date();
-  const json = JSON.stringify(makeBackup(data, now, { withCycle, cycleSettings: cycle.getSettings(), deleted, device: deviceLabel() }), null, 1);
-  const stamp = `${todayKey(now)}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-  const name = `planner-sync-${isPhone() ? 'phone' : 'pc'}-${stamp}.json`;
-  const res = await deliverFile(json, name, 'Записи планировщика');
-  if (res === 'cancel') { syncMsg('Отправка отменена.'); return; }
-  markSync({ sent: Date.now() });
-  syncMsg((res === 'shared' ? 'Файл отправлен.' : `Файл «${name}» сохранён в загрузки.`)
-    + ' Теперь на другом устройстве нажмите «Принять записи».'
-    + (data.cycle.length && !withCycle ? ' Данные цикла в файл не вошли.' : ''));
-}
-
-const SYNC_ALL = ['tasks', 'purchases', 'notes', 'vacations', 'birthdays', 'noteFolders', 'cycle'];
-
-/**
- * Заметки из файла с подсказкой папки (например, рецепты, подготовленные в чате):
- * кладём в свою папку того же вида или с тем же названием; если такой нет — создаём.
- */
-async function placeHintedNotes(incoming) {
-  const notes = Array.isArray(incoming.notes) ? incoming.notes : [];
-  for (const n of notes) {
-    const hint = n.folderHint;
-    if (!hint || (n.folderId && data.noteFolders.some((f) => f.id === n.folderId))) continue;
-    const byName = (f) => f.name.toLocaleLowerCase('ru') === String(hint.name || '').toLocaleLowerCase('ru');
-    let folder = data.noteFolders.find((f) => hint.kind && folderKind(f) === hint.kind) || data.noteFolders.find(byName);
-    if (!folder && hint.name) {
-      folder = { id: db.uid(), name: hint.name, kind: hint.kind || 'plain', order: data.noteFolders.reduce((m, f) => Math.max(m, f.order + 1), 0), createdAt: Date.now() };
-      try { await db.put('noteFolders', folder); data.noteFolders.push(folder); } catch { folder = null; }
-    }
-    n.folderId = folder ? folder.id : null;
-    delete n.folderHint;
-  }
-  // Новые заметки — наверх списка своей папки
-  let top = data.notes.reduce((m, x) => Math.min(m, x.order ?? 0), 0);
-  for (const n of notes) if (n.importedOrder) { n.order = --top; delete n.importedOrder; }
-}
-
-async function receiveSync(file) {
-  syncMsg('');
-  let text;
-  try { text = await file.text(); } catch { openDialog($('#dlgSync')); syncMsg('Не удалось прочитать файл.', true); return; }
-  const r = parseBackup(text);
-  if (r.error) { openDialog($('#dlgSync')); syncMsg(r.error.replace('файл резервной копии', 'файл записей'), true); return; }
-  await flushSave();
-  await placeHintedNotes(r.data);
-  let localTombs = [];
-  try { localTombs = await db.getTombstones(); } catch {}
-  const m = mergeSync({ local: data, localTombs, remote: r.data, remoteTombs: r.deleted, stores: SYNC_ALL });
-  const { added, updated, removed } = m.stats;
-  const from = deviceGen(r.device);
-  if (!added && !updated && !removed) {
-    try { await db.setTombstones(m.tombs); } catch {}
-    markSync({ received: Date.now(), from: r.device });
-    openDialog($('#dlgSync'));
-    syncMsg(`Всё уже совпадает — записи ${from} есть и здесь.`);
-    return;
-  }
-  const n = (k, f) => `${k} ${plural(k, f)}`;
-  const parts = [];
-  if (added) parts.push(`добавится ${n(added, ['запись', 'записи', 'записей'])}`);
-  if (updated) parts.push(`обновится ${n(updated, ['запись', 'записи', 'записей'])}`);
-  if (removed) parts.push(`удалится ${n(removed, ['запись', 'записи', 'записей'])}`);
-  const ok = await confirmAction({
-    title: `Принять записи ${from}?`,
-    text: `Здесь ${parts.join(', ')}.` + (r.skipped ? `\nПовреждённых записей в файле: ${r.skipped} — они будут пропущены.` : ''),
-    ok: 'Объединить',
-    safe: true,
-  });
-  if (!ok) { openDialog($('#dlgSync')); return; }
-  const before = {};
-  for (const s of SYNC_ALL) before[s] = deepCopy(data[s]);
-  try {
-    await closeEditor();
-    await db.applySync(m.puts, m.dels);
-    await db.setTombstones(m.tombs);
-    for (const s of SYNC_ALL) data[s] = await db.getAll(s);
-  } catch {
-    openDialog($('#dlgSync'));
-    syncMsg('Не удалось объединить записи. Текущие записи не изменены.', true);
-    return;
-  }
-  seqCounter = 0;
-  cycle.refresh();
-  renderAll();
-  renderEditor();
-  markSync({ received: Date.now(), from: r.device });
-  toast(`Объединено: ${[added && `+${added}`, updated && `изменено ${updated}`, removed && `удалено ${removed}`].filter(Boolean).join(', ')}`, async () => {
-    await db.replaceAll(before);
-    for (const s of SYNC_ALL) data[s] = deepCopy(before[s]);
-    seqCounter = 0;
-    cycle.refresh();
-    renderAll();
-    renderEditor();
-  });
-}
-
-function openSyncDialog() {
-  syncMsg('');
-  $('#syncDevice').replaceChildren(icon(isPhone() ? 'phone' : 'plan'), el('span', { text: `Это устройство: ${deviceLabel().toLowerCase()}` }));
-  const unlocked = cycle.isUnlocked();
-  $('#syncCycleField').hidden = data.cycle.length === 0;
-  $('#syncWithCycle').checked = unlocked;
-  $('#syncWithCycle').disabled = !unlocked;
-  $('#syncCycleNote').textContent = unlocked
-    ? 'Файл не защищён кодом раздела.'
-    : 'Чтобы отправить данные цикла, сначала откройте раздел «Цикл» кодом.';
-  updateSyncInfo();
-  openDialog($('#dlgSync'));
-}
-
-function setupSync() {
-  const open = () => {
-    syncMsg('');
-    $('#syncDevice').replaceChildren(icon(isPhone() ? 'phone' : 'plan'), el('span', { text: `Это устройство: ${deviceLabel().toLowerCase()}` }));
-    const unlocked = cycle.isUnlocked();
-    $('#syncCycleField').hidden = data.cycle.length === 0;
-    $('#syncWithCycle').checked = unlocked;
-    $('#syncWithCycle').disabled = !unlocked;
-    $('#syncCycleNote').textContent = unlocked
-      ? 'Файл не защищён кодом раздела.'
-      : 'Чтобы отправить данные цикла, сначала откройте раздел «Цикл» кодом.';
-    updateSyncInfo();
-    openDialog($('#dlgSync'));
-  };
-  $('#menuSync').addEventListener('click', () => { $('#dlgMenu').close(); openSyncDialog(); });
-  $('#btnSyncSend').addEventListener('click', sendSync);
-  const file = $('#syncFile');
-  $('#btnSyncReceive').addEventListener('click', () => { file.value = ''; file.click(); });
-  file.addEventListener('change', () => {
-    if (!file.files?.[0]) return;
-    $('#dlgSync').close();
-    receiveSync(file.files[0]);
-  });
-}
-
 /* ================= Service worker и обновления ================= */
 
 let waitingWorker = null;
@@ -2727,7 +2533,6 @@ async function main() {
   setupInstall();
   setupReminders();
   setupBackup();
-  setupSync();
   setupTheme();
   cycle.bind((s) => setSection(s));
   birthdays.bind();

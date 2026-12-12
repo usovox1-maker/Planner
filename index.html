@@ -587,7 +587,6 @@
         <button type="button" class="menu-item" id="menuText"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span>Размер текста</span></button>
         <button type="button" class="menu-item" id="menuTheme"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span>Тема: светлая или тёмная</span></button>
         <button type="button" class="menu-item" id="menuInstall"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить приложение</span></button>
-        <button type="button" class="menu-item" id="menuSync"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg><span>Синхронизация</span></button>
         <button type="button" class="menu-item" id="menuBackup"><svg class="ic" aria-hidden="true"><use href="#i-backup"/></svg><span>Резервная копия</span></button>
         <button type="button" class="menu-item" id="menuAbout"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Где хранятся записи</span></button>
       </div>
@@ -656,40 +655,7 @@
     </div>
   </dialog>
 
-  <dialog class="dialog" id="dlgSync" aria-labelledby="dlgSyncTitle">
-    <div class="dialog-body">
-      <div class="dialog-head">
-        <h2 id="dlgSyncTitle" class="dialog-title">Синхронизация</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
-      </div>
-      <section class="sync-sec" aria-labelledby="fileSyncTitle">
-      <h3 class="sync-sec-title" id="fileSyncTitle"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg>Вручную файлом</h3>
-      <p class="sync-device" id="syncDevice"></p>
-      <div class="sync-actions">
-        <button type="button" class="btn btn-primary" id="btnSyncSend"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>Отправить записи</span></button>
-        <button type="button" class="btn btn-outline" id="btnSyncReceive"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Принять записи</span></button>
-      </div>
-      <p class="sync-msg" id="syncMsg" role="status" hidden></p>
-      <div class="field" id="syncCycleField" hidden>
-        <label class="check-row" for="syncWithCycle">
-          <input type="checkbox" id="syncWithCycle" checked>
-          <span class="check-box" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
-          <span>Включить данные цикла</span>
-        </label>
-        <p class="dialog-note" id="syncCycleNote"></p>
-      </div>
-      <ol class="sync-steps">
-        <li>Здесь — «Отправить записи»: файл уйдёт в мессенджер, на почту или в «Файлы».</li>
-        <li>На другом устройстве — «Принять записи» и выберите этот файл.</li>
-      </ol>
-      <p class="dialog-note">Новое добавится, изменённое обновится, удалённое удалится. Если запись меняли на обоих устройствах, останется более поздняя правка. Чтобы изменения пришли и сюда, повторите в обратную сторону.</p>
-      <input type="file" id="syncFile" accept=".json,.txt,application/json,text/plain" class="visually-hidden" tabindex="-1" aria-hidden="true">
-      <p class="dialog-note" id="syncInfo"></p>
-      </section>
-    </div>
-  </dialog>
-
-  <dialog class="dialog" id="dlgAbout" aria-labelledby="dlgAboutTitle">
+    <dialog class="dialog" id="dlgAbout" aria-labelledby="dlgAboutTitle">
     <div class="dialog-body">
       <div class="dialog-head">
         <h2 id="dlgAboutTitle" class="dialog-title">Где хранятся записи</h2>

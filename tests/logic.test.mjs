@@ -6,7 +6,7 @@ import {
   toKey, fromKey, addDays, addMonths, todayKey,
   occursOn, isDoneOn, isOverdue, moveTarget, planTaskMove,
   birthdayOn, birthdayError, isLeapYear,
-  makeBackup, parseBackup, backupDue, mergeSync,
+  makeBackup, parseBackup, backupDue,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -161,14 +161,4 @@ test('напоминание о копии: только если есть за�
   assert.equal(backupDue({ hasData: true, lastBackup: now - 10 * 86400000 }, now), false);
   assert.equal(backupDue({ hasData: true, lastBackup: now - 31 * 86400000 }, now), true);
   assert.equal(backupDue({ hasData: true, lastBackup: 0, snoozedUntil: now + 1000 }, now), false);
-});
-
-test('объединение файлом: побеждает поздняя правка, удаление побеждает старую запись', () => {
-  const local = { notes: [{ id: 'n1', text: 'старое', _mt: 100 }, { id: 'n2', text: 'удалено', _mt: 100 }], tasks: [] };
-  const remote = { notes: [{ id: 'n1', text: 'новое', _mt: 200 }, { id: 'n3', text: 'с чужого', _mt: 50 }], tasks: [] };
-  const m = mergeSync({ local, localTombs: [{ s: 'notes', id: 'n2', at: 300 }], remote, remoteTombs: [], stores: ['notes', 'tasks'] });
-  assert.deepEqual(m.puts.notes.map((r) => r.id).sort(), ['n1', 'n3']);
-  assert.equal(m.puts.notes.find((r) => r.id === 'n1').text, 'новое');
-  assert.deepEqual(m.dels.notes, ['n2']);
-  assert.deepEqual(m.stats, { added: 1, updated: 1, removed: 1 });
 });
