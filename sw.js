@@ -6,8 +6,6 @@ const ASSETS = [
   "./",
   "./app.js",
   "./birthdays.js",
-  "./cloud-config.js",
-  "./cloud.js",
   "./cycle.js",
   "./db.js",
   "./fonts.css",
@@ -21,8 +19,7 @@ const ASSETS = [
   "./index.html",
   "./logic.js",
   "./manifest.webmanifest",
-  "./styles.css",
-  "./vendor/qrcode.js"
+  "./styles.css"
 ];
 
 self.addEventListener('install', (event) => {

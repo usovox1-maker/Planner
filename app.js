@@ -1,7 +1,6 @@
 import * as db from './db.js';
 import { createCycle } from './cycle.js';
 import { createBirthdays } from './birthdays.js';
-import { createCloud } from './cloud.js';
 import {
   todayKey, fromKey, addDays, shiftPeriod, weekDays, monthGrid, sameMonth,
   formatLong, formatDayTitle, formatWeekTitle, formatMonthTitle, relativeLabel, plural,
@@ -219,7 +218,6 @@ function updateLayout() {
   const ratio = document.documentElement.scrollHeight > 0 ? window.scrollY / document.documentElement.scrollHeight : 0;
   lastLayout = layout;
   root.dataset.layout = layout;
-  updatePhoneButton();
   // Сохраняем видимость поля ввода или позицию прокрутки при смене компоновки
   requestAnimationFrame(() => {
     if (active && /^(INPUT|TEXTAREA)$/.test(active.tagName)) {
@@ -1931,13 +1929,7 @@ function updateInstallUi() {
   document.documentElement.dataset.install = String(!$('#btnInstallTop').hidden);
   $('#menuInstall').hidden = isStandalone();
   $('#menuInstall span').textContent = deferredPrompt ? 'Установить приложение' : 'Как установить приложение';
-  $('#menuPhone').hidden = isPhone();
-  updatePhoneButton();
   updateBackupBanner();
-}
-
-function updatePhoneButton() {
-  $('#btnPhone').hidden = isPhone() || document.documentElement.dataset.layout !== 'wide';
 }
 
 async function startInstall() {
@@ -2122,49 +2114,6 @@ function setupInstall() {
   updateInstallUi();
 }
 
-/* ================= Открыть на телефоне (QR) ================= */
-
-function appUrl() {
-  // Адрес, по которому приложение открыто сейчас (постоянный адрес на хостинге)
-  return location.origin + location.pathname.replace(/index\.html$/, '');
-}
-
-function openPhoneDialog() {
-  const url = appUrl();
-  $('#appLink').value = url;
-  $('#copyMsg').hidden = true;
-  const box = $('#qrBox');
-  box.replaceChildren();
-  try {
-    const qr = window.qrcode(0, 'M');
-    qr.addData(url);
-    qr.make();
-    box.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 12, scalable: true });
-  } catch {
-    box.textContent = 'QR-код недоступен. Скопируйте ссылку.';
-  }
-  openDialog($('#dlgPhone'));
-}
-
-async function copyLink() {
-  const input = $('#appLink');
-  const msg = $('#copyMsg');
-  msg.hidden = false;
-  try {
-    await navigator.clipboard.writeText(input.value);
-    msg.textContent = 'Ссылка скопирована.';
-  } catch {
-    input.focus();
-    input.select();
-    try {
-      const ok = document.execCommand('copy');
-      msg.textContent = ok ? 'Ссылка скопирована.' : 'Ссылка выделена — скопируйте её вручную.';
-    } catch {
-      msg.textContent = 'Ссылка выделена — скопируйте её вручную.';
-    }
-  }
-}
-
 /* ================= Резервная копия ================= */
 
 const BACKUP_SNOOZE_DAYS = 7;
@@ -2320,7 +2269,6 @@ async function applyAll(next) {
   seqCounter = 0;
   renderAll();
   renderEditor();
-  cloud.resync();
 }
 
 function setupBackup() {
@@ -2495,7 +2443,6 @@ async function receiveSync(file) {
   renderAll();
   renderEditor();
   markSync({ received: Date.now(), from: r.device });
-  cloud.resync();
   toast(`Объединено: ${[added && `+${added}`, updated && `изменено ${updated}`, removed && `удалено ${removed}`].filter(Boolean).join(', ')}`, async () => {
     await db.replaceAll(before);
     for (const s of SYNC_ALL) data[s] = deepCopy(before[s]);
@@ -2506,156 +2453,8 @@ async function receiveSync(file) {
   });
 }
 
-/* ---------- Облако: окно и значок ---------- */
-
-let cloudUi = { busy: false, msg: '', error: false, reset: false };
-
-function cloudTimeText(t) {
-  if (!t) return '';
-  const d = new Date(t);
-  return todayKey(d) === todayKey() ? `в ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : d.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-}
-
-function renderCloudButton(st) {
-  const b = $('#btnCloud');
-  b.hidden = !(st.state === 'on' || st.state === 'password');
-  const kind = st.state === 'password' || st.text === 'connecting' || st.text === 'offline' || cloud.pending() ? 'wait' : st.text === 'error' ? 'error' : 'ok';
-  b.dataset.state = kind;
-  b.setAttribute('aria-label', kind === 'ok' ? 'Облако: всё синхронизировано' : kind === 'error' ? 'Облако: ошибка синхронизации' : 'Облако: синхронизация ожидает');
-}
-
-function renderCloud() {
-  const st = cloud.status();
-  renderCloudButton(st);
-  const box = $('#cloudBox');
-  if (!box) return;
-  const btn = (cls, text, onclick, extra = {}) => el('button', { type: 'button', class: 'btn ' + cls, disabled: cloudUi.busy, onclick, ...extra }, text);
-  const msg = cloudUi.msg ? el('p', { class: 'sync-msg' + (cloudUi.error ? ' is-error' : ''), role: 'status', text: cloudUi.msg }) : null;
-  const nodes = [];
-  if (!cloud.configured()) {
-    nodes.push(el('p', { class: 'dialog-note', text: 'Облако ещё не подключено к этой версии приложения.' }));
-  } else if (st.state === 'off') {
-    nodes.push(el('p', { class: 'dialog-text', text: 'Записи сами появятся на телефоне и компьютере, когда есть интернет. Перед отправкой они шифруются вашим паролем — без него их не прочитает никто, даже Google.' }));
-    if (st.text === 'signed-out') nodes.push(el('p', { class: 'dialog-note', text: 'Вход в Google на этом устройстве завершён. Войдите снова — пароль спрашивать не будем, если он сохранён.' }));
-    nodes.push(msg);
-    nodes.push(btn('btn-primary btn-wide', 'Войти через Google', cloudSignIn));
-  } else if (st.state === 'password') {
-    const creating = st.mode === 'create' || cloudUi.reset;
-    if (st.email) nodes.push(el('p', { class: 'cloud-email', text: `Google: ${st.email}` }));
-    if (creating) {
-      nodes.push(el('p', { class: 'dialog-text', text: cloudUi.reset
-        ? 'Облачная копия будет стёрта и создана заново с новым паролем из записей этого устройства. Потом введите новый пароль на другом устройстве.'
-        : 'Придумайте пароль для шифрования. На другом устройстве его нужно будет ввести один раз.' }));
-      nodes.push(el('label', { class: 'field' }, el('span', { class: 'field-label', text: 'Пароль (не меньше 8 знаков)' }), el('input', { type: 'password', id: 'cloudPw1', autocomplete: 'new-password', minlength: '8' })));
-      nodes.push(el('label', { class: 'field' }, el('span', { class: 'field-label', text: 'Ещё раз' }), el('input', { type: 'password', id: 'cloudPw2', autocomplete: 'new-password' })));
-      nodes.push(el('p', { class: 'dialog-note', text: 'Запишите пароль. Если он забудется, облачную копию прочитать будет нельзя — записи на устройствах при этом останутся.' }));
-      nodes.push(msg);
-      nodes.push(btn('btn-primary btn-wide', cloudUi.reset ? 'Стереть облако и задать пароль' : 'Включить синхронизацию', () => cloudPassword('create')));
-      if (cloudUi.reset) nodes.push(btn('btn-ghost cloud-link', 'Я вспомнила пароль', () => { cloudUi.reset = false; cloudUi.msg = ''; renderCloud(); }));
-    } else {
-      nodes.push(el('p', { class: 'dialog-text', text: 'Облако уже включено на другом устройстве. Введите пароль шифрования, который вы там придумали.' }));
-      nodes.push(el('label', { class: 'field' }, el('span', { class: 'field-label', text: 'Пароль шифрования' }), el('input', { type: 'password', id: 'cloudPw1', autocomplete: 'current-password' })));
-      nodes.push(msg);
-      nodes.push(btn('btn-primary btn-wide', 'Подключить', () => cloudPassword('enter')));
-      nodes.push(btn('btn-ghost cloud-link', 'Забыли пароль?', () => { cloudUi.reset = true; cloudUi.msg = ''; renderCloud(); }));
-    }
-    nodes.push(btn('btn-ghost cloud-link', 'Отмена — выйти из Google', cloudDisconnect));
-  } else {
-    const pend = cloud.pending();
-    let pill = ['', 'Синхронизировано'];
-    if (st.text === 'connecting') pill = ['is-wait', 'Синхронизация…'];
-    else if (st.text === 'offline') pill = ['is-wait', 'Нет интернета — изменения отправятся позже'];
-    else if (st.text === 'error') pill = ['is-error', 'Не удалось связаться с облаком'];
-    else if (pend) pill = ['is-wait', 'Отправляются изменения…'];
-    nodes.push(el('div', { class: 'cloud-state' }, el('span', { class: 'cloud-pill ' + pill[0], text: pill[1] }),
-      !pill[0] && st.lastSync ? el('span', { class: 'cloud-email', text: cloudTimeText(st.lastSync) }) : null));
-    if (st.email) nodes.push(el('p', { class: 'cloud-email', text: `Google: ${st.email}` }));
-    if (pend && st.text) nodes.push(el('p', { class: 'dialog-note', text: `Ждут отправки: ${pend}.` }));
-    nodes.push(msg);
-    nodes.push(el('div', { class: 'cloud-actions' },
-      btn('btn-outline', 'Синхронизировать сейчас', async () => { cloudUi.msg = ''; await cloud.syncNow(); renderCloud(); }),
-      btn('btn-ghost', 'Отключить на этом устройстве', cloudDisconnect)));
-  }
-  box.replaceChildren(...nodes.filter(Boolean));
-}
-
-async function cloudBusy(fn) {
-  cloudUi.busy = true; renderCloud();
-  try { await fn(); } finally { cloudUi.busy = false; renderCloud(); }
-}
-
-function cloudError(e) {
-  const c = (e && (e.code || e.message)) || '';
-  if (/popup-closed|cancelled-popup/.test(c)) return 'Вход отменён.';
-  if (/network|offline|unavailable/i.test(c) || !navigator.onLine) return 'Нет связи с облаком. Проверьте интернет и попробуйте снова.';
-  if (/unauthorized-domain/.test(c)) return 'Этот адрес не добавлен в Firebase (Authentication → Settings → Authorized domains).';
-  if (/permission/i.test(c)) return 'Облако отказало в доступе. Проверьте правила Firestore.';
-  if (/import|fetch|Failed/i.test(c)) return 'Не удалось загрузить модуль облака. Проверьте интернет.';
-  return 'Не получилось: ' + (c || 'неизвестная ошибка') + '.';
-}
-
-function cloudSignIn() {
-  cloudUi.msg = '';
-  return cloudBusy(async () => {
-    try {
-      const mode = await cloud.signIn();
-      if (mode) setTimeout(() => $('#cloudPw1')?.focus(), 50);
-    } catch (e) { cloudUi.msg = cloudError(e); cloudUi.error = true; }
-  });
-}
-
-function cloudPassword(mode) {
-  const p1 = $('#cloudPw1')?.value || '';
-  const p2 = $('#cloudPw2')?.value;
-  cloudUi.error = true;
-  if (mode === 'create' && p1.length < 8) { cloudUi.msg = 'Пароль должен быть не короче 8 знаков.'; renderCloud(); return; }
-  if (mode === 'create' && p1 !== p2) { cloudUi.msg = 'Пароли не совпадают.'; renderCloud(); return; }
-  if (!p1) { cloudUi.msg = 'Введите пароль.'; renderCloud(); return; }
-  cloudUi.msg = mode === 'enter' ? 'Проверяю пароль…' : 'Шифрую и отправляю записи…';
-  cloudUi.error = false;
-  return cloudBusy(async () => {
-    try {
-      if (cloudUi.reset) await cloud.resetCloud(p1); else await cloud.usePassword(p1, mode);
-      cloudUi.reset = false;
-      cloudUi.msg = 'Синхронизация включена.';
-      cloudUi.error = false;
-      toast('Облако включено');
-    } catch (e) {
-      cloudUi.msg = e && e.wrong ? 'Неверный пароль. Попробуйте ещё раз.' : cloudError(e);
-      cloudUi.error = true;
-    }
-  });
-}
-
-async function cloudDisconnect() {
-  const on = cloud.status().state === 'on';
-  if (on) {
-    const ok = await confirmAction({ title: 'Отключить облако на этом устройстве?', text: 'Записи останутся здесь и в облаке, но перестанут синхронизироваться с этим устройством. Включить снова можно в любой момент.', ok: 'Отключить', safe: true });
-    openDialog($('#dlgSync'));
-    if (!ok) return;
-  }
-  await cloudBusy(async () => { await cloud.disconnect(); cloudUi.msg = on ? 'Облако отключено на этом устройстве.' : ''; cloudUi.error = false; });
-}
-
-let cloudRenderTimer = 0;
-const cloud = createCloud({
-  db, data, ls,
-  onRemoteChange: () => {
-    clearTimeout(cloudRenderTimer);
-    cloudRenderTimer = setTimeout(() => {
-      if (editing && data.notes.some((n) => n.id === editing.id) && !dirty) $('#noteText').value = data.notes.find((n) => n.id === editing.id).text;
-      seqCounter = 0;
-      cycle.refresh();
-      renderAll();
-      renderEditor();
-    }, 120);
-  },
-  onStatus: () => renderCloud(),
-});
-
 function openSyncDialog() {
   syncMsg('');
-  cloudUi.msg = '';
   $('#syncDevice').replaceChildren(icon(isPhone() ? 'phone' : 'plan'), el('span', { text: `Это устройство: ${deviceLabel().toLowerCase()}` }));
   const unlocked = cycle.isUnlocked();
   $('#syncCycleField').hidden = data.cycle.length === 0;
@@ -2665,18 +2464,10 @@ function openSyncDialog() {
     ? 'Файл не защищён кодом раздела.'
     : 'Чтобы отправить данные цикла, сначала откройте раздел «Цикл» кодом.';
   updateSyncInfo();
-  renderCloud();
   openDialog($('#dlgSync'));
 }
 
 function setupSync() {
-  $('#btnCloud').addEventListener('click', openSyncDialog);
-  $('#dlgSync').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.matches('#cloudPw1, #cloudPw2')) {
-      e.preventDefault();
-      cloudPassword(cloud.status().mode === 'create' || cloudUi.reset ? 'create' : 'enter');
-    }
-  });
   const open = () => {
     syncMsg('');
     $('#syncDevice').replaceChildren(icon(isPhone() ? 'phone' : 'plan'), el('span', { text: `Это устройство: ${deviceLabel().toLowerCase()}` }));
@@ -2833,9 +2624,6 @@ function bindEvents() {
 
   // Меню
   $('#btnMenu').addEventListener('click', () => openDialog($('#dlgMenu')));
-  $('#menuPhone').addEventListener('click', () => { $('#dlgMenu').close(); openPhoneDialog(); });
-  $('#btnPhone').addEventListener('click', openPhoneDialog);
-  $('#btnCopyLink').addEventListener('click', copyLink);
   $('#menuAbout').addEventListener('click', async () => {
     $('#dlgMenu').close();
     const info = $('#storageInfo');
@@ -2941,7 +2729,6 @@ async function main() {
   setupBackup();
   setupSync();
   setupTheme();
-  cloud.start();
   cycle.bind((s) => setSection(s));
   birthdays.bind();
   birthdays.render();

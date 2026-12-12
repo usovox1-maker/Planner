@@ -102,12 +102,6 @@
         <button type="button" class="btn btn-primary btn-install-top" id="btnInstallTop" aria-label="Установить приложение" hidden>
           <svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить</span>
         </button>
-        <button type="button" class="btn btn-ghost btn-phone" id="btnPhone" aria-label="Открыть на телефоне" hidden>
-          <svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Открыть на телефоне</span>
-        </button>
-        <button type="button" class="icon-btn cloud-btn" id="btnCloud" aria-label="Облако" hidden>
-          <svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg><span class="cloud-dot" aria-hidden="true"></span>
-        </button>
         <button type="button" class="icon-btn" id="btnText" aria-label="Размер текста">
           <svg class="ic" aria-hidden="true"><use href="#i-text"/></svg>
         </button>
@@ -593,7 +587,6 @@
         <button type="button" class="menu-item" id="menuText"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span>Размер текста</span></button>
         <button type="button" class="menu-item" id="menuTheme"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span>Тема: светлая или тёмная</span></button>
         <button type="button" class="menu-item" id="menuInstall"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить приложение</span></button>
-        <button type="button" class="menu-item" id="menuPhone"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Открыть на телефоне</span></button>
         <button type="button" class="menu-item" id="menuSync"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg><span>Синхронизация</span></button>
         <button type="button" class="menu-item" id="menuBackup"><svg class="ic" aria-hidden="true"><use href="#i-backup"/></svg><span>Резервная копия</span></button>
         <button type="button" class="menu-item" id="menuAbout"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Где хранятся записи</span></button>
@@ -635,28 +628,6 @@
     </div>
   </dialog>
 
-  <dialog class="dialog" id="dlgPhone" aria-labelledby="dlgPhoneTitle">
-    <div class="dialog-body">
-      <div class="dialog-head">
-        <h2 id="dlgPhoneTitle" class="dialog-title">Открыть на телефоне</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
-      </div>
-      <p class="dialog-text">Наведите камеру телефона на код. Откроется приложение — нажмите «Сохранить», чтобы установить его.</p>
-      <div class="qr" id="qrBox" role="img" aria-label="QR-код ссылки на приложение"></div>
-      <label class="field">
-        <span class="field-label">Ссылка</span>
-        <input type="text" id="appLink" readonly>
-      </label>
-      <p class="banner-msg" id="copyMsg" role="status" hidden></p>
-      <p class="dialog-note">QR-код передаёт только адрес приложения. Записи с этого устройства на телефон не переносятся.</p>
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-primary" id="btnCopyLink">
-          <svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Копировать ссылку</span>
-        </button>
-      </div>
-    </div>
-  </dialog>
-
   <dialog class="dialog" id="dlgBackup" aria-labelledby="dlgBackupTitle">
     <div class="dialog-body">
       <div class="dialog-head">
@@ -691,10 +662,6 @@
         <h2 id="dlgSyncTitle" class="dialog-title">Синхронизация</h2>
         <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <section class="sync-sec" aria-labelledby="cloudTitle">
-        <h3 class="sync-sec-title" id="cloudTitle"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>Автоматически через облако</h3>
-        <div id="cloudBox"></div>
-      </section>
       <section class="sync-sec" aria-labelledby="fileSyncTitle">
       <h3 class="sync-sec-title" id="fileSyncTitle"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg>Вручную файлом</h3>
       <p class="sync-device" id="syncDevice"></p>
@@ -972,7 +939,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="./vendor/qrcode.js?v=2026.11.02-dr22" defer></script>
   <script type="module" src="./app.js?v=2026.11.02-dr22"></script>
 </body>
 </html>

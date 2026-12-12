@@ -17,22 +17,17 @@
       { "id": "fRecipes", "name": "Рецепты", "kind": "recipe", "createdAt": 1762090000000 }
     ],
     "birthdays": [
-      { "id": "b1", "name": "Тест Эталон", "date": "1962-12-14", "remind": true, "createdAt": 1762090000000 }
+      { "id": "b1", "name": "Тест Эталон", "day": 14, "month": 12, "year": 1962, "note": "", "remind": true, "createdAt": 1762090000000 }
     ],
     "vacations": [],
     "cycle": [
-      { "id": "2026-10-01", "date": "2026-10-01", "period": true },
+      { "id": "2026-10-01", "date": "2026-10-01", "period": true, "flow": "medium" },
       { "id": "2026-10-02", "date": "2026-10-02", "period": true },
-      { "id": "2026-10-05", "date": "2026-10-05", "wellbeing": "хорошо", "note": "тест" }
-    ]
-  },
-  "cycle": {
-    "pinHash": "AAAAAAAAAAAAAAAAAAAAAA==.MTUwMDAwLjEyMzQ=",
-    "pinIter": 150000,
-    "periodDays": 5,
-    "cycleDays": 29
+      { "id": "2026-10-05", "date": "2026-10-05", "symptoms": ["pain"], "mood": "good", "note": "тест" }
+    ],
+    "cycleSettings": { "cycleLen": 29, "periodLen": 5, "remindDays": 1, "planMarks": true }
   },
   "deleted": [
-    { "s": "notes", "id": "n3", "_mt": 1762091000000 }
+    { "s": "notes", "id": "n3", "at": 1762091000000 }
   ]
 }
