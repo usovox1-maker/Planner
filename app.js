@@ -19,7 +19,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 /* ================= Состояние ================= */
 
-const SECTION_TITLES = { plan: 'План', shop: 'Покупки', notes: 'Заметки', cycle: 'Цикл', birthdays: 'Дни рождения' };
+const SECTION_TITLES = { plan: 'План', shop: 'Покупки', notes: 'Заметки', recipes: 'Рецепты', cycle: 'Цикл', birthdays: 'Дни рождения' };
 const SCALE_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5]; // 50–150% с шагом 10%
 
 const ui = {
@@ -758,18 +758,15 @@ function summarize(date) {
   };
 }
 
-/** Строка праздника / переноса / рабочей субботы по производственному календарю */
+/** Строка праздника по справочнику праздничных дней (переносы и рабочие выходные не показываем) */
 function holidayText(e) {
-  if (!e) return null;
-  const pre = '';
-  if (e.kind === 'holiday') return { title: 'Праздник: ', text: e.name + (e.rt && !/Татарстан/.test(e.name) ? ' · Татарстан' : '') + pre };
-  return { title: e.name, text: (e.note ? ' · ' + e.note : '') + pre };
+  if (!e || e.kind !== 'holiday') return null;
+  return { title: 'Праздник: ', text: e.name + (e.rt && !/Татарстан/.test(e.name) ? ' · Татарстан' : '') };
 }
 function renderHolStrip(box, date) {
   const { entry } = prodDay(date);
   const t = holidayText(entry);
   box.hidden = !t;
-  box.classList.toggle('is-work', entry?.kind === 'work');
   if (!t) { box.replaceChildren(); return; }
   box.replaceChildren(icon('star'), el('span', {}, el('b', { text: t.title }), t.text));
 }
@@ -801,7 +798,7 @@ function renderWeek() {
     const sum = el('span', { class: 'week-day-sum' });
     const pd = prodDay(d);
     const ht = holidayText(pd.entry);
-    if (ht) sum.append(el('span', { class: 'week-hol' + (pd.entry.kind === 'work' ? ' is-work' : '') }, icon('star'), el('span', { text: (pd.entry.kind === 'holiday' ? pd.entry.name : ht.title + ht.text) })));
+    if (ht) sum.append(el('span', { class: 'week-hol' }, icon('star'), el('span', { text: pd.entry.name })));
     const bds = birthdays.on(d);
     if (bds.length) sum.append(el('span', { class: 'week-bd' }, icon('cake'), el('span', { text: bds.map((b) => b.name).join(', ') })));
     // В неделе — только дела со временем; дела без времени видны в дневном плане
@@ -857,8 +854,6 @@ function renderMonth() {
       if (bds.length) labelParts.push((bds.length === 1 ? 'день рождения: ' : 'дни рождения: ') + bds.map((b) => b.name).join(', '));
       const pd = prodDay(d);
       if (pd.entry?.kind === 'holiday') labelParts.push('праздник: ' + pd.entry.name);
-      else if (pd.entry?.kind === 'off') labelParts.push('выходной, ' + pd.entry.note);
-      else if (pd.entry?.kind === 'work') labelParts.push('рабочая суббота');
       else if (pd.off) labelParts.push('выходной');
       const marked = marks?.has(d);
       if (marked) labelParts.push('отмечен кружком');
@@ -872,7 +867,8 @@ function renderMonth() {
         s.total ? el('span', { class: 'dot' + (s.bought === s.total ? ' is-done' : ''), 'aria-hidden': 'true' }) : el('span', { class: 'dot-space', 'aria-hidden': 'true' }),
         marked ? el('span', { class: 'plan-mark', 'aria-hidden': 'true' }) : null,
         bds.length ? el('span', { class: 'bd-mark', 'aria-hidden': 'true' }, icon('cake')) : null,
-        pd.entry?.kind === 'holiday' ? el('span', { class: 'hol-mark', 'aria-hidden': 'true' }, icon('star')) : null);
+        pd.entry?.kind === 'holiday' ? el('span', { class: 'hol-mark', 'aria-hidden': 'true' }, icon('star')) : null,
+        pd.entry?.kind === 'holiday' ? el('span', { class: 'month-hol', 'aria-hidden': 'true', text: pd.entry.name }) : null);
       btn.addEventListener('click', () => openDay(d));
       grid.append(btn);
     }
@@ -991,7 +987,7 @@ function renderTasks() {
   const done = tasks.filter((t) => isDoneOn(t, date)).length;
   $('#tasksCount').textContent = tasks.length
     ? `Выполнено ${done} из ${tasks.length}`
-    : 'На этот день дел пока нет. Нажмите «+» или «По часам», чтобы добавить.';
+    : 'На этот день дел пока нет. Нажмите «Добавить дело» или «По часам», чтобы добавить.';
 
   const over = tasks.filter((t) => isOverdue(t, date));
   const moveAll = $('#btnMoveOverdue');
@@ -2285,6 +2281,7 @@ function setupBackup() {
     updateBackupInfo();
     openDialog($('#dlgBackup'));
   };
+  $('#menuBirthdays').addEventListener('click', () => { $('#dlgMenu').close(); setSection('birthdays'); });
   $('#menuBackup').addEventListener('click', () => { $('#dlgMenu').close(); openBackup(); });
   $('#btnBackupSave').addEventListener('click', saveBackup);
   $('#btnBackupNow').addEventListener('click', saveBackup);

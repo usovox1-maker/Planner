@@ -6,7 +6,7 @@ import {
   toKey, fromKey, addDays, addMonths, todayKey,
   occursOn, isDoneOn, isOverdue, moveTarget, planTaskMove,
   birthdayOn, birthdayError, isLeapYear,
-  makeBackup, parseBackup, backupDue,
+  makeBackup, parseBackup, backupDue, prodDay,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -161,4 +161,25 @@ test('напоминание о копии: только если есть за�
   assert.equal(backupDue({ hasData: true, lastBackup: now - 10 * 86400000 }, now), false);
   assert.equal(backupDue({ hasData: true, lastBackup: now - 31 * 86400000 }, now), true);
   assert.equal(backupDue({ hasData: true, lastBackup: 0, snoozedUntil: now + 1000 }, now), false);
+});
+
+test('праздники: изменяемые даты берутся из справочника, а не из повтора', () => {
+  // Ураза-байрам: 2026 — 20 марта, 2027 — 9 марта (разные даты по указу)
+  assert.equal(prodDay('2026-03-20').entry?.name, 'Ураза-байрам');
+  assert.equal(prodDay('2027-03-09').entry?.name, 'Ураза-байрам');
+  assert.equal(prodDay('2026-05-27').entry?.name, 'Курбан-байрам');
+  assert.equal(prodDay('2027-05-16').entry?.name, 'Курбан-байрам');
+  assert.equal(prodDay('2026-08-30').entry?.rt, true);
+});
+
+test('праздники: далёкий год без официальных данных — только постоянные даты, ничего не выдумывается', () => {
+  assert.equal(prodDay('2030-05-01').entry?.kind, 'holiday'); // 1 мая по закону
+  assert.equal(prodDay('2030-08-30').entry?.kind, 'holiday'); // День Республики Татарстан
+  assert.equal(prodDay('2030-03-09').entry, null); // дату Ураза-байрама 2030 не выдумываем
+});
+
+test('праздники: переносы и рабочие выходные помечены отдельно и не попадут в ленту праздников', () => {
+  assert.equal(prodDay('2026-01-09').entry?.kind, 'off'); // перенос — не праздник
+  assert.equal(prodDay('2027-02-20').entry?.kind, 'work'); // рабочая суббота — не праздник
+  assert.equal(prodDay('2026-11-04').entry?.kind, 'holiday');
 });
