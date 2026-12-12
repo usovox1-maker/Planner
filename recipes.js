@@ -1,0 +1,248 @@
+// Раздел «Рецепты»: локальная кулинарная книга. Всё хранится на этом устройстве:
+// записи — в IndexedDB (хранилище recipes), фотографии — в media (через media.js).
+import { RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes, normalizeTitle } from './logic.js';
+import { saveImageFile, mediaUrl, deleteMediaIfUnused } from './media.js';
+
+export function createRecipes(ctx) {
+  const { db, data, el, icon, openDialog, confirmAction, toast, $, uid, onChange } = ctx;
+
+  let query = '';
+  let group = 'all';
+  let pageId = null; // открытая страница рецепта
+  let editingId = null;
+  let photoDraft = null; // { id } — уже сохранённое в media фото для редактора
+  const extraGroups = []; // группы из импортированных рецептов вне справочника (не создаём сами)
+
+  /* ---------- Данные ---------- */
+
+  async function load() {
+    try { data.recipes = await db.getAll('recipes'); } catch { data.recipes = []; }
+  }
+
+  const byId = (id) => data.recipes.find((r) => r.id === id);
+
+  /** Медиа используется другими рецептами (или фильмами, когда они появятся)? */
+  async function mediaUsedElsewhere(mediaId, exceptRecipeId) {
+    if (data.recipes.some((r) => r.id !== exceptRecipeId && r.photoMediaId === mediaId)) return true;
+    if (Array.isArray(data.movies) && data.movies.some((m) => m.posterMediaId === mediaId)) return true;
+    return false;
+  }
+
+  /* ---------- Список ---------- */
+
+  function allGroups() {
+    return [...usedRecipeGroups(data.recipes), ...extraGroups.filter((g) => !RECIPE_GROUPS.includes(g))];
+  }
+
+  function render() {
+    if (pageId && !byId(pageId)) pageId = null;
+    $('#recipesList').hidden = !!pageId;
+    $('#recipePage').hidden = !pageId;
+    if (pageId) { renderPage(pageId); return; }
+    renderList();
+  }
+
+  function renderList() {
+    const list = filterRecipes(data.recipes, query, group);
+    const groups = allGroups();
+    const chips = $('#recipeGroups');
+    chips.hidden = groups.length === 0;
+    chips.replaceChildren(
+      el('button', { type: 'button', class: 'chip' + (group === 'all' ? ' is-on' : ''), 'aria-pressed': String(group === 'all'), onclick: () => { group = 'all'; render(); } }, 'Все рецепты'),
+      ...groups.map((g) => el('button', { type: 'button', class: 'chip' + (group === g ? ' is-on' : ''), 'aria-pressed': String(group === g), onclick: () => { group = g; render(); } }, g)),
+    );
+
+    const grid = $('#recipeGrid');
+    const emptyAll = $('#recipesEmptyAll');
+    const emptySearch = $('#recipesEmptySearch');
+    const searching = query.trim() !== '' || group !== 'all';
+    emptyAll.hidden = data.recipes.length > 0;
+    emptySearch.hidden = !(data.recipes.length > 0 && list.length === 0);
+    grid.hidden = list.length === 0;
+    grid.replaceChildren(...sortRecipes(list).map(card));
+    $('#recipesCount').textContent = data.recipes.length
+      ? (searching ? `Найдено: ${list.length} из ${data.recipes.length}` : `${data.recipes.length} ${pluralRecipes(data.recipes.length)}`)
+      : '';
+  }
+
+  function pluralRecipes(n) {
+    const a = n % 100, b = n % 10;
+    if (a > 10 && a < 20) return 'рецептов';
+    if (b === 1) return 'рецепт';
+    if (b > 1 && b < 5) return 'рецепта';
+    return 'рецептов';
+  }
+
+  function card(r) {
+    const img = el('span', { class: 'recipe-card-photo', role: 'img', 'aria-label': r.photoMediaId ? `Фотография: ${r.title}` : 'Без фотографии' });
+    if (r.photoMediaId) {
+      mediaUrl(r.photoMediaId).then((url) => {
+        if (url) img.style.backgroundImage = `url("${url}")`;
+        else img.classList.add('is-empty');
+      });
+    } else img.classList.add('is-empty');
+    return el('button', { type: 'button', class: 'recipe-card', onclick: () => { pageId = r.id; render(); window.scrollTo(0, 0); } },
+      img,
+      el('span', { class: 'recipe-card-body' },
+        el('span', { class: 'recipe-card-title', text: r.title }),
+        (r.groups || []).length ? el('span', { class: 'recipe-card-groups', text: r.groups.join(' · ') }) : null));
+  }
+
+  /* ---------- Страница рецепта ---------- */
+
+  function renderPage(id) {
+    const r = byId(id);
+    const page = $('#recipePage');
+    if (!r) { page.replaceChildren(); return; }
+    const photo = el('div', { class: 'recipe-photo', role: 'img', 'aria-label': r.photoMediaId ? `Фотография: ${r.title}` : 'Фотографии нет' });
+    if (r.photoMediaId) {
+      mediaUrl(r.photoMediaId).then((url) => { if (url) photo.style.backgroundImage = `url("${url}")`; else photo.classList.add('is-empty'); });
+    } else photo.classList.add('is-empty');
+    page.replaceChildren(
+      el('button', { type: 'button', class: 'btn btn-ghost btn-back-list', onclick: () => { pageId = null; render(); } }, icon('left'), 'Все рецепты'),
+      el('article', { class: 'recipe-full card' },
+        photo,
+        el('h2', { class: 'recipe-full-title', text: r.title }),
+        (r.groups || []).length ? el('p', { class: 'recipe-full-groups', text: r.groups.join(' · ') }) : null,
+        r.ingredients.length ? el('h3', { class: 'card-subtitle', text: 'Ингредиенты' }) : null,
+        r.ingredients.length ? el('ul', { class: 'recipe-ingredients' },
+          ...r.ingredients.map((i) => el('li', {},
+            el('span', { text: i.name }),
+            i.originalAmount ? el('b', { text: i.originalAmount }) : null))) : null,
+        r.steps.length ? el('h3', { class: 'card-subtitle', text: 'Приготовление' }) : null,
+        r.steps.length ? el('ol', { class: 'recipe-steps' }, ...r.steps.map((s) => el('li', { text: s }))) : null,
+        r.sourceUrl ? el('p', { class: 'recipe-source' }, 'Источник: ', el('a', { href: r.sourceUrl, target: '_blank', rel: 'noopener noreferrer', text: r.sourceUrl })) : null,
+        el('div', { class: 'dialog-actions recipe-actions' },
+          el('button', { type: 'button', class: 'btn btn-outline', onclick: () => openForm(r.id) }, icon('edit'), 'Изменить'),
+          el('button', { type: 'button', class: 'btn btn-ghost is-danger', onclick: () => remove(r.id) }, icon('trash'), 'Удалить'))));
+  }
+
+  /* ---------- Редактор ---------- */
+
+  function groupsEditor(selected) {
+    return el('div', { class: 'check-list', role: 'group', 'aria-label': 'Группы' },
+      ...RECIPE_GROUPS.map((g) => {
+        const input = el('input', { type: 'checkbox', value: g, checked: selected.includes(g) });
+        return el('label', { class: 'check-row' }, input, el('span', { class: 'check-box', 'aria-hidden': 'true' }, icon('check')), el('span', { text: g }));
+      }));
+  }
+
+  async function openForm(id = null) {
+    editingId = id;
+    photoDraft = null;
+    const r = id ? byId(id) : null;
+    $('#recipeDlgTitle').textContent = r ? 'Изменить рецепт' : 'Новый рецепт';
+    $('#recipeTitle').value = r ? r.title : '';
+    $('#recipeIngredients').value = r ? r.ingredients.map((i) => (i.originalAmount ? `${i.name} — ${i.originalAmount}` : i.name)).join('\n') : '';
+    $('#recipeSteps').value = r ? r.steps.join('\n') : '';
+    $('#recipeSource').value = r ? r.sourceUrl || '' : '';
+    $('#recipeError').hidden = true;
+    const box = $('#recipeGroupsBox');
+    box.replaceChildren(groupsEditor(r ? r.groups || [] : []));
+    syncPhotoPreview(r ? r.photoMediaId : null);
+    openDialog($('#dlgRecipe'));
+    if (!r) $('#recipeTitle').focus();
+  }
+
+  async function syncPhotoPreview(mediaId) {
+    const img = $('#recipePhotoPreview');
+    const note = $('#recipePhotoNote');
+    if (mediaId) {
+      const url = await mediaUrl(mediaId);
+      if (url) { img.style.backgroundImage = `url("${url}")`; img.hidden = false; note.textContent = 'Фотография сохраняется на этом устройстве.'; return; }
+    }
+    img.hidden = true;
+    img.style.backgroundImage = '';
+    note.textContent = 'Фотографии нет. Можно добавить — она останется только на этом устройстве.';
+  }
+
+  async function pickPhoto(file) {
+    if (!file) return;
+    const note = $('#recipePhotoNote');
+    note.textContent = 'Сохраняю фотографию…';
+    try {
+      // Старое фото-черновик этого же редактора удаляем, если его нигде нет
+      const prevDraft = photoDraft;
+      const rec = await saveImageFile(file);
+      photoDraft = rec;
+      if (prevDraft) await deleteMediaIfUnused(prevDraft.id, (mid) => mediaUsedElsewhere(mid, editingId));
+      syncPhotoPreview(rec.id);
+    } catch {
+      note.textContent = 'Не удалось сохранить фотографию. Попробуйте другую.';
+    }
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    const dlg = $('#dlgRecipe');
+    const title = normalizeTitle($('#recipeTitle').value);
+    const err = recipeError({ title });
+    if (err) {
+      const box = $('#recipeError');
+      box.textContent = err; box.hidden = false;
+      $('#recipeTitle').focus();
+      return;
+    }
+    const groups = [...$('#recipeGroupsBox').querySelectorAll('input:checked')].map((i) => i.value);
+    const ingredients = parseIngredientsText($('#recipeIngredients').value)
+      .map((i) => ({ id: uid(), name: i.name, originalAmount: i.originalAmount, quantity: null, unit: null, normalizedQuantity: null, normalizedUnit: null }));
+    const steps = $('#recipeSteps').value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const sourceUrl = $('#recipeSource').value.trim();
+    const prev = editingId ? byId(editingId) : null;
+    const oldPhoto = prev ? prev.photoMediaId : null;
+    const rec = prev
+      ? { ...prev, title, groups, ingredients, steps, sourceUrl, updatedAt: Date.now() }
+      : { id: uid(), title, groups, ingredients, steps, sourceUrl, photoMediaId: null, createdAt: Date.now(), updatedAt: Date.now() };
+    if (photoDraft) rec.photoMediaId = photoDraft.id;
+    try {
+      await db.put('recipes', rec);
+    } catch {
+      toast('Не удалось сохранить рецепт');
+      return;
+    }
+    // Заменённое фото удаляем, если оно больше нигде не используется
+    if (oldPhoto && oldPhoto !== rec.photoMediaId) await deleteMediaIfUnused(oldPhoto, (mid) => mediaUsedElsewhere(mid, rec.id));
+    if (prev) Object.assign(prev, rec); else data.recipes.push(rec);
+    photoDraft = null;
+    dlg.close('ok');
+    toast(prev ? 'Рецепт изменён' : 'Рецепт добавлен');
+    render();
+    onChange();
+  }
+
+  async function remove(id) {
+    const r = byId(id);
+    if (!r) return;
+    const ok = await confirmAction({ title: 'Удалить рецепт?', text: `«${r.title}» будет удалён. Покупки, добавленные из него раньше, останутся.` });
+    if (!ok) return;
+    try {
+      await db.del('recipes', r.id);
+    } catch {
+      toast('Не удалось удалить рецепт');
+      return;
+    }
+    if (r.photoMediaId) await deleteMediaIfUnused(r.photoMediaId, (mid) => mediaUsedElsewhere(mid, r.id));
+    data.recipes = data.recipes.filter((x) => x.id !== r.id);
+    if (pageId === r.id) pageId = null;
+    render();
+    onChange();
+    toast('Рецепт удалён', async () => {
+      await db.put('recipes', r);
+      data.recipes.push(r);
+      render();
+      onChange();
+    });
+  }
+
+  /* ---------- События ---------- */
+
+  function bind() {
+    $('#btnRecipeNew').addEventListener('click', () => openForm());
+    $('#recipeSearch').addEventListener('input', (e) => { query = e.target.value; renderList(); });
+    $('#recipeSearchClear').addEventListener('click', () => { query = ''; $('#recipeSearch').value = ''; renderList(); $('#recipeSearch').focus(); });
+    $('#formRecipe').addEventListener('submit', submit);
+    $('#recipePhotoFile').addEventListener('change', (e) => { pickPhoto(e.target.files?.[0]); e.target.value = ''; });
+  }
+
+  return { load, render, bind };
+}

@@ -1001,3 +1001,58 @@ export function normalizeUrl(u) {
   if (!s) return '';
   return /^https?:\/\//i.test(s) ? s : 'https://' + s;
 }
+
+/* ================= Рецепты ================= */
+
+/** Согласованный набор групп рецептов (встроенный справочник, порядок важен) */
+export const RECIPE_GROUPS = ['Супы', 'Салаты и закуски', 'Блюда из мяса и птицы', 'Блюда из рыбы и морепродуктов', 'Выпечка', 'Десерты', 'Завтраки', 'Гарниры и овощные блюда', 'Напитки'];
+
+/** Нормализация поискового запроса: лишние пробелы и регистр */
+export function normalizeQuery(s) {
+  return String(s || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
+}
+
+/**
+ * Поиск и фильтр рецептов. Ищется только название (подстрока, без регистра).
+ * group — группа или 'all'. Поиск сочетается с группой.
+ */
+export function filterRecipes(recipes, query, group = 'all') {
+  const q = normalizeQuery(query);
+  return recipes.filter((r) => {
+    if (group !== 'all' && !(r.groups || []).includes(group)) return false;
+    return !q || normalizeQuery(r.title).includes(q);
+  });
+}
+
+/** Непустые группы в порядке справочника (пустые группы в ленте фильтров не показываются) */
+export function usedRecipeGroups(recipes) {
+  const used = new Set(recipes.flatMap((r) => r.groups || []));
+  return RECIPE_GROUPS.filter((g) => used.has(g));
+}
+
+/** Проверка записи рецепта. Возвращает текст ошибки или ''. */
+export function recipeError({ title }) {
+  if (!normalizeTitle(title)) return 'Введите название рецепта.';
+  return '';
+}
+
+/**
+ * Разбор строк ингредиентов из редактора: каждая строка «Название — количество».
+ * Количество сохраняется исходной строкой (originalAmount); числовой разбор — при добавлении в покупки.
+ */
+export function parseIngredientsText(text) {
+  return String(text || '').split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const m = line.match(/^(.*?)\s+[—–-]\s+(.+)$/);
+      return m
+        ? { name: m[1].trim(), originalAmount: m[2].trim() }
+        : { name: line, originalAmount: '' };
+    });
+}
+
+/** Сроки жизни записи рецепта: новые сверху */
+export function sortRecipes(recipes) {
+  return [...recipes].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}

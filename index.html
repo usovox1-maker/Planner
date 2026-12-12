@@ -302,10 +302,28 @@
       </section>
 
       <section class="view" id="view-recipes" data-view="recipes" hidden aria-labelledby="pageTitle">
-        <div class="card">
-          <h2 class="card-title">Рецепты</h2>
-          <p class="dialog-text">Рецептов пока нет.</p>
+        <div id="recipesList">
+          <div class="recipes-top">
+            <button type="button" class="btn btn-primary" id="btnRecipeNew">
+              <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Добавить рецепт</span>
+            </button>
+            <div class="search-field">
+              <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+              <input type="search" id="recipeSearch" placeholder="Поиск по названию" aria-label="Поиск по названию">
+              <button type="button" class="icon-btn" id="recipeSearchClear" aria-label="Очистить поиск"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+            </div>
+          </div>
+          <div class="chip-row" id="recipeGroups" hidden></div>
+          <p class="tasks-count" id="recipesCount" role="status"></p>
+          <div class="recipe-grid" id="recipeGrid"></div>
+          <div class="card empty-card" id="recipesEmptyAll" hidden>
+            <p class="dialog-text">Рецептов пока нет. Нажмите «Добавить рецепт», чтобы записать первый.</p>
+          </div>
+          <div class="card empty-card" id="recipesEmptySearch" hidden>
+            <p class="dialog-text">Ничего не найдено. Попробуйте изменить запрос или выбрать другую группу.</p>
+          </div>
         </div>
+        <div id="recipePage" hidden></div>
       </section>
 
       <!-- ================= ЦИКЛ ================= -->
@@ -915,6 +933,48 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog class="dialog" id="dlgRecipe" aria-labelledby="recipeDlgTitle">
+    <form method="dialog" class="dialog-body" id="formRecipe" novalidate>
+      <div class="dialog-head">
+        <h2 id="recipeDlgTitle" class="dialog-title">Новый рецепт</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="field">
+        <span class="field-label">Фотография</span>
+        <div class="recipe-photo-preview" id="recipePhotoPreview" hidden></div>
+        <p class="dialog-note" id="recipePhotoNote"></p>
+        <label class="btn btn-outline btn-photo">
+          <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>Выбрать фотографию</span>
+          <input type="file" id="recipePhotoFile" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Название</span>
+        <input type="text" id="recipeTitle" autocomplete="off">
+      </label>
+      <div class="field">
+        <span class="field-label" id="recipeGroupsLabel">Группы (можно несколько)</span>
+        <div id="recipeGroupsBox" role="group" aria-labelledby="recipeGroupsLabel"></div>
+      </div>
+      <label class="field">
+        <span class="field-label">Ингредиенты</span>
+        <textarea id="recipeIngredients" rows="6" placeholder="Каждый ингредиент с новой строки:&#10;Картофель — 1 кг&#10;Соль — по вкусу"></textarea>
+      </label>
+      <label class="field">
+        <span class="field-label">Приготовление</span>
+        <textarea id="recipeSteps" rows="6" placeholder="Каждый шаг с новой строки"></textarea>
+      </label>
+      <label class="field">
+        <span class="field-label">Ссылка на источник</span>
+        <input type="text" id="recipeSource" inputmode="url" placeholder="https://… (необязательно)">
+      </label>
+      <p class="banner-msg is-error" id="recipeError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" value="ok">Сохранить рецепт</button>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="./app.js?v=2026.11.02-dr22"></script>
 </body>

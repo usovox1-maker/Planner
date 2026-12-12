@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import { createCycle } from './cycle.js';
 import { createBirthdays } from './birthdays.js';
+import { createRecipes } from './recipes.js';
 import {
   todayKey, fromKey, addDays, shiftPeriod, weekDays, monthGrid, sameMonth,
   formatLong, formatDayTitle, formatWeekTitle, formatMonthTitle, relativeLabel, plural,
@@ -40,7 +41,7 @@ const ui = {
 // Откуда открыта страница дня на весь экран (не сохраняется между запусками)
 let fullFrom = null;
 
-const data = { purchases: [], notes: [], tasks: [], vacations: [], cycle: [], birthdays: [], noteFolders: [] };
+const data = { purchases: [], notes: [], tasks: [], vacations: [], cycle: [], birthdays: [], noteFolders: [], recipes: [], movies: [], movieGenres: [] };
 
 let editing = null; // { id, isNewSession, persisted }
 let saveTimer = null;
@@ -322,6 +323,7 @@ function renderSection() {
   $('#pageTitle').textContent = SECTION_TITLES[ui.section];
   document.title = SECTION_TITLES[ui.section] + ' — Планировщик';
   if (ui.section === 'notes') renderNotes();
+  if (ui.section === 'recipes') recipes.render();
   if (ui.section === 'cycle') cycle.render();
   if (ui.section === 'birthdays') birthdays.render();
 }
@@ -2498,6 +2500,11 @@ const birthdays = createBirthdays({
   onChange: () => { renderPlan(); updateBackupBanner(); },
 });
 
+const recipes = createRecipes({
+  db, data, el, icon, openDialog, confirmAction, toast, $, uid: db.uid,
+  onChange: () => updateBackupBanner(),
+});
+
 async function main() {
   restoreUi();
   document.body.append(hiddenDate);
@@ -2508,6 +2515,7 @@ async function main() {
   if (!ok) $('#storageWarn').hidden = false;
   await loadData();
   await cycle.load();
+  await recipes.load();
   await birthdays.load();
   await restoreDraft();
 
@@ -2533,6 +2541,7 @@ async function main() {
   setupTheme();
   cycle.bind((s) => setSection(s));
   birthdays.bind();
+  recipes.bind();
   birthdays.render();
   setupServiceWorker();
 

@@ -1038,3 +1038,41 @@ button.slot-time:focus-visible { outline: 3px solid var(--focus, var(--accent));
 .shop-row .shop-check { flex: none; justify-content: center; width: max(52px, 2.3rem); min-height: max(52px, 2.3rem); padding: 0; margin: -0.1rem 0; gap: 0; }
 .shop-row .shop-check:active .box { transform: scale(0.94); }
 .shop-row .shop-name { cursor: default; padding: 0.15rem 0; }
+
+/* ================= Рецепты ================= */
+.recipes-top { display: grid; gap: 0.6rem; margin-bottom: 0.8rem; }
+.search-field { display: flex; align-items: center; gap: 0.4rem; background: var(--surface); border: 2px solid var(--line-soft); border-radius: var(--radius-sm); padding: 0 0.5rem 0 0.8rem; }
+.search-field .ic { color: var(--ink-2); flex: none; }
+.search-field input { flex: 1; min-width: 0; border: 0; background: transparent; min-height: var(--tap); font: inherit; }
+.search-field input:focus { outline: none; }
+.search-field:focus-within { border-color: var(--accent); }
+.chip-row { display: flex; gap: 0.4rem; overflow-x: auto; padding: 0.2rem 0 0.6rem; scrollbar-width: thin; }
+.chip { flex: none; border: 2px solid var(--line-soft); background: var(--surface); border-radius: 999px; padding: 0.35rem 0.8rem; font: inherit; font-size: 0.9rem; cursor: pointer; min-height: 44px; }
+.chip.is-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.recipe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr)); gap: 0.7rem; }
+.recipe-card { display: flex; flex-direction: column; padding: 0; border: 2px solid var(--line-soft); border-radius: var(--radius); background: var(--surface); overflow: hidden; text-align: left; cursor: pointer; }
+.recipe-card:focus-visible { border-color: var(--accent); outline: none; }
+.recipe-card-photo { display: block; aspect-ratio: 4 / 3; background: var(--line-soft) center / cover no-repeat; }
+.recipe-card-photo.is-empty { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa5a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12h20'/%3E%3Cpath d='M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8'/%3E%3Cpath d='m4 8 16-4'/%3E%3C/svg%3E"); background-size: 3rem; }
+.recipe-card-body { display: grid; gap: 0.25rem; padding: 0.6rem 0.7rem; }
+.recipe-card-title { font-weight: 700; line-height: 1.25; }
+.recipe-card-groups { color: var(--ink-2); font-size: 0.75rem; }
+.empty-card { padding: 1.2rem; text-align: center; }
+.btn-back-list { padding-left: 0; margin-bottom: 0.5rem; }
+.recipe-full { padding: 0 0 1rem; overflow: hidden; }
+.recipe-photo { aspect-ratio: 16 / 9; background: var(--line-soft) center / cover no-repeat; border-radius: var(--radius) var(--radius) 0 0; }
+.recipe-photo.is-empty { aspect-ratio: auto; height: 7rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa5a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12h20'/%3E%3Cpath d='M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8'/%3E%3Cpath d='m4 8 16-4'/%3E%3C/svg%3E"); background-size: 3rem; }
+.recipe-full-title { margin: 0.8rem 1rem 0.2rem; font-size: 1.4rem; }
+.recipe-full-groups { margin: 0 1rem 0.5rem; color: var(--ink-2); }
+.recipe-full .card-subtitle { margin: 1rem 1rem 0.3rem; }
+.recipe-ingredients { margin: 0 1rem; padding: 0; list-style: none; }
+.recipe-ingredients li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line-soft); }
+.recipe-ingredients li:last-child { border-bottom: 0; }
+.recipe-ingredients b { color: var(--accent); white-space: nowrap; }
+.recipe-steps { margin: 0 1rem; padding-left: 1.4rem; display: grid; gap: 0.5rem; }
+.recipe-source { margin: 0.8rem 1rem 0; color: var(--ink-2); font-size: 0.85rem; overflow-wrap: anywhere; }
+.recipe-actions { margin: 1rem 1rem 0; }
+.recipe-photo-preview { aspect-ratio: 16 / 9; max-height: 220px; border-radius: var(--radius-sm); background: var(--line-soft) center / cover no-repeat; margin-bottom: 0.4rem; }
+.btn-photo { margin-top: 0.3rem; }
+.check-list { display: grid; gap: 0.15rem; }
+.is-danger { color: var(--danger, #a3372d); }

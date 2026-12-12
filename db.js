@@ -158,6 +158,11 @@ export async function getAll(store) {
   return tx(store, 'readonly', (s) => reqP(s.getAll()));
 }
 
+export async function get(store, key) {
+  if (memoryMode) { const r = mem[store].get(key); return r ? clone(r) : undefined; }
+  return tx(store, 'readonly', (s) => reqP(s.get(key)));
+}
+
 /* ---------- Синхронизация: время изменения и журнал удалений ---------- */
 
 /** Хранилища, записи которых синхронизируются между устройствами */

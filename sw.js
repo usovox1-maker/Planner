@@ -18,6 +18,8 @@ const ASSETS = [
   "./icons/maskable-512.png",
   "./index.html",
   "./logic.js",
+  "./media.js",
+  "./recipes.js",
   "./manifest.webmanifest",
   "./styles.css"
 ];

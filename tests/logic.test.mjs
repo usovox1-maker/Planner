@@ -7,6 +7,7 @@ import {
   occursOn, isDoneOn, isOverdue, moveTarget, planTaskMove,
   birthdayOn, birthdayError, isLeapYear,
   makeBackup, parseBackup, backupDue, prodDay,
+  RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -182,4 +183,38 @@ test('праздники: переносы и рабочие выходные п
   assert.equal(prodDay('2026-01-09').entry?.kind, 'off'); // перенос — не праздник
   assert.equal(prodDay('2027-02-20').entry?.kind, 'work'); // рабочая суббота — не праздник
   assert.equal(prodDay('2026-11-04').entry?.kind, 'holiday');
+});
+
+test('рецепты: поиск по названию без учёта регистра и лишних пробелов', () => {
+  const rs = [
+    { id: '1', title: 'Борщ с говядиной', groups: ['Супы'], createdAt: 1 },
+    { id: '2', title: 'Медовик', groups: ['Выпечка', 'Десерты'], createdAt: 2 },
+    { id: '3', title: 'борщ постный', groups: ['Супы'], createdAt: 3 },
+  ];
+  assert.deepEqual(filterRecipes(rs, 'БОРЩ', 'all').map((r) => r.id), ['1', '3']);
+  assert.deepEqual(filterRecipes(rs, '  медо  вик ', 'all'), []); // «медо вик» ≠ «медовик»
+  assert.deepEqual(filterRecipes(rs, '', 'Супы').map((r) => r.id), ['1', '3']);
+  assert.deepEqual(filterRecipes(rs, 'борщ', 'Выпечка'), []); // поиск × группа
+  assert.deepEqual(sortRecipes(rs).map((r) => r.id), ['3', '2', '1']); // новые сверху
+});
+
+test('рецепты: пустые группы скрываются, порядок — по справочнику', () => {
+  assert.equal(RECIPE_GROUPS.length, 9);
+  const rs = [
+    { id: '1', title: 'А', groups: ['Десерты'], createdAt: 1 },
+    { id: '2', title: 'Б', groups: ['Супы', 'Десерты'], createdAt: 2 },
+  ];
+  assert.deepEqual(usedRecipeGroups(rs), ['Супы', 'Десерты']);
+  assert.deepEqual(usedRecipeGroups([]), []);
+});
+
+test('рецепты: разбор ингредиентов — название, количество, «по вкусу» текстом', () => {
+  assert.deepEqual(parseIngredientsText(['Картофель — 1 кг', 'Соль — по вкусу', 'Лук'].join('\n')), [
+    { name: 'Картофель', originalAmount: '1 кг' },
+    { name: 'Соль', originalAmount: 'по вкусу' },
+    { name: 'Лук', originalAmount: '' },
+  ]);
+  assert.deepEqual(parseIngredientsText(''), []);
+  assert.equal(recipeError({ title: '' }), 'Введите название рецепта.');
+  assert.equal(recipeError({ title: 'Борщ' }), '');
 });
