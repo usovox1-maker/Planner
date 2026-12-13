@@ -113,6 +113,7 @@ export function createRecipes(ctx) {
         r.steps.length ? el('ol', { class: 'recipe-steps' }, ...r.steps.map((s) => el('li', { text: s }))) : null,
         r.sourceUrl ? el('p', { class: 'recipe-source' }, 'Источник: ', el('a', { href: r.sourceUrl, target: '_blank', rel: 'noopener noreferrer', text: r.sourceUrl })) : null,
         el('div', { class: 'dialog-actions recipe-actions' },
+          el('button', { type: 'button', class: 'btn btn-primary', onclick: () => ctx.addToPurchases(r.id) }, icon('cart'), 'Добавить в покупки'),
           el('button', { type: 'button', class: 'btn btn-outline', onclick: () => openForm(r.id) }, icon('edit'), 'Изменить'),
           el('button', { type: 'button', class: 'btn btn-ghost is-danger', onclick: () => remove(r.id) }, icon('trash'), 'Удалить'))));
   }

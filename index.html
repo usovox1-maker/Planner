@@ -932,6 +932,25 @@
     </form>
   </dialog>
 
+  <dialog class="dialog" id="dlgRecipeShop" aria-labelledby="recipeShopTitle">
+    <form method="dialog" class="dialog-body" id="formRecipeShop" novalidate>
+      <div class="dialog-head">
+        <h2 id="recipeShopTitle" class="dialog-title">Добавить в покупки</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="dialog-text">Выберите одно или несколько блюд и день. Совпадающие продукты объединятся, исходные количества по каждому блюду сохранятся.</p>
+      <div class="check-list" id="recipeShopList"></div>
+      <label class="field">
+        <span class="field-label">Дата покупок</span>
+        <input type="date" id="recipeShopDate" required>
+      </label>
+      <p class="banner-msg is-error" id="recipeShopError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" value="ok">Добавить ингредиенты</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <dialog class="dialog" id="dlgRecipe" aria-labelledby="recipeDlgTitle">

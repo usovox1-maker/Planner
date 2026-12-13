@@ -8,6 +8,7 @@ import {
   birthdayOn, birthdayError, isLeapYear,
   makeBackup, parseBackup, backupDue, prodDay,
   RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes,
+  parseAmount, formatAmount, mergeRecipeIngredients, normalizeProductName,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -217,4 +218,83 @@ test('рецепты: разбор ингредиентов — название
   assert.deepEqual(parseIngredientsText(''), []);
   assert.equal(recipeError({ title: '' }), 'Введите название рецепта.');
   assert.equal(recipeError({ title: 'Борщ' }), '');
+});
+
+test('единицы: граммы/килограммы, миллилитры/литры, штуки, десятичная запятая', () => {
+  assert.deepEqual(parseAmount('500 г'), { normalizedQty: 500, normalizedUnit: 'г' });
+  assert.deepEqual(parseAmount('1,5 кг'), { normalizedQty: 1500, normalizedUnit: 'г' });
+  assert.deepEqual(parseAmount('1 л'), { normalizedQty: 1000, normalizedUnit: 'мл' });
+  assert.deepEqual(parseAmount('250 мл'), { normalizedQty: 250, normalizedUnit: 'мл' });
+  assert.deepEqual(parseAmount('2 шт.'), { normalizedQty: 2, normalizedUnit: 'шт' });
+  assert.deepEqual(parseAmount('3'), { normalizedQty: 3, normalizedUnit: 'шт' });
+  assert.equal(parseAmount('по вкусу'), null);
+  assert.equal(parseAmount('щепотка'), null);
+  assert.equal(parseAmount(''), null);
+  assert.equal(formatAmount(1500, 'г'), '1,5 кг');
+  assert.equal(formatAmount(500, 'г'), '500 г');
+  assert.equal(formatAmount(1250, 'мл'), '1,25 л');
+  assert.equal(formatAmount(2, 'шт'), '2 шт');
+});
+
+test('слияние: совместимые единицы суммируются, несовместимые остаются частями, разбивка по блюдам хранится', () => {
+  const borsh = { id: 'r1', title: 'Борщ', ingredients: [
+    { id: 'i1', name: 'Картофель', originalAmount: '1 кг' },
+    { id: 'i2', name: 'Говядина', originalAmount: '500 г' },
+    { id: 'i3', name: 'Соль', originalAmount: 'по вкусу' },
+  ] };
+  const zapekanka = { id: 'r2', title: 'Запеканка', ingredients: [
+    { id: 'i4', name: 'картофель', originalAmount: '500 г' }, // регистр не важен
+  ] };
+  let n = 0;
+  const out = mergeRecipeIngredients([borsh, zapekanka], '2026-12-13', () => 'id' + (++n));
+  const potato = out.find((p) => p.name === 'Картофель');
+  assert.equal(potato.amount, '1,5 кг');
+  assert.equal(potato.recipeSources.length, 2);
+  assert.equal(potato.recipeSources[0].recipeTitleSnapshot, 'Борщ');
+  assert.equal(potato.recipeSources[1].recipeTitleSnapshot, 'Запеканка');
+  assert.equal(potato.recipeSources[1].originalAmount, '500 г');
+  const salt = out.find((p) => p.name === 'Соль');
+  assert.equal(salt.amount, 'по вкусу'); // неточное — текстом, без выдуманного числа
+  assert.equal(salt.recipeSources[0].normalizedQuantity, null);
+});
+
+test('слияние: граммы и штуки одного продукта не складываются, а идут частями', () => {
+  const r = { id: 'r1', title: 'Салат', ingredients: [
+    { id: 'i1', name: 'Яйца', originalAmount: '2 шт.' },
+  ] };
+  const r2 = { id: 'r2', title: 'Тесто', ingredients: [
+    { id: 'i2', name: 'яйца', originalAmount: '100 г' },
+  ] };
+  let n = 0;
+  const out = mergeRecipeIngredients([r, r2], '2026-12-13', () => 'id' + (++n));
+  assert.equal(out.length, 1);
+  assert.equal(out[0].amount, '2 шт + 100 г');
+  assert.equal(out[0].recipeSources.length, 2);
+});
+
+test('слияние: одинаковые дополнительные единицы складываются, разные — нет', () => {
+  const a = { id: 'r1', title: 'А', ingredients: [{ id: 'i1', name: 'Укроп', originalAmount: '1 пучок' }] };
+  const b = { id: 'r2', title: 'Б', ingredients: [{ id: 'i2', name: 'укроп', originalAmount: '2 пучок' }] };
+  const c = { id: 'r3', title: 'В', ingredients: [{ id: 'i3', name: 'Укроп', originalAmount: '3 ст. л.' }] };
+  let n = 0;
+  const out = mergeRecipeIngredients([a, b, c], '2026-12-13', () => 'id' + (++n));
+  assert.equal(out.length, 1);
+  assert.equal(out[0].amount, '3 пучок + 3 ст. л'); // одинаковая единица сложилась, «ст. л.» — отдельно
+});
+
+test('слияние: слова-единицы в разном написании («пучок»/«пучка») не склеиваются без справочника', () => {
+  const a = { id: 'r1', title: 'А', ingredients: [{ id: 'i1', name: 'Укроп', originalAmount: '1 пучок' }] };
+  const b = { id: 'r2', title: 'Б', ingredients: [{ id: 'i2', name: 'Укроп', originalAmount: '2 пучка' }] };
+  let n = 0;
+  const out = mergeRecipeIngredients([a, b], '2026-12-13', () => 'id' + (++n));
+  assert.equal(out[0].amount, '1 пучок + 2 пучка');
+});
+
+test('слияние: «Картофель» и «картофельное пюре» не объединяются', () => {
+  assert.notEqual(normalizeProductName('Картофель'), normalizeProductName('картофельное пюре'));
+  const a = { id: 'r1', title: 'А', ingredients: [{ id: 'i1', name: 'Картофель', originalAmount: '1 кг' }] };
+  const b = { id: 'r2', title: 'Б', ingredients: [{ id: 'i2', name: 'Картофельное пюре', originalAmount: '200 г' }] };
+  let n = 0;
+  const out = mergeRecipeIngredients([a, b], '2026-12-13', () => 'id' + (++n));
+  assert.equal(out.length, 2);
 });

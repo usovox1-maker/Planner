@@ -1056,3 +1056,101 @@ export function parseIngredientsText(text) {
 export function sortRecipes(recipes) {
   return [...recipes].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
+
+/* ================= Ингредиенты → покупки ================= */
+
+/**
+ * Разбор строки количества: «500 г», «1,5 кг», «2 шт.», «100 мл», «3 ст. л.».
+ * Возвращает { normalizedQty, normalizedUnit } или null для неточных («по вкусу», «щепотка»).
+ * normalizedUnit: 'г' | 'мл' | 'шт' | прочая строка единицы в нижнем регистре.
+ * Граммы и миллилитры — в базовых единицах (кг → г × 1000, л → мл × 1000).
+ */
+export function parseAmount(original) {
+  const s = String(original || '').trim().replace(/\s+/g, ' ');
+  if (!s) return null;
+  const m = s.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (!m) return null;
+  const qty = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(qty) || qty <= 0) return null;
+  const unitRaw = m[2].trim().toLocaleLowerCase('ru');
+  const unit = unitRaw.replace(/\.$/, '');
+  if (['г', 'гр', 'грамм', 'грамма'].includes(unit)) return { normalizedQty: Math.round(qty), normalizedUnit: 'г' };
+  if (['кг', 'килограмм', 'килограмма'].includes(unit)) return { normalizedQty: Math.round(qty * 1000), normalizedUnit: 'г' };
+  if (['мл'].includes(unit)) return { normalizedQty: Math.round(qty), normalizedUnit: 'мл' };
+  if (['л', 'литр', 'литра'].includes(unit)) return { normalizedQty: Math.round(qty * 1000), normalizedUnit: 'мл' };
+  if (['шт', 'штук', 'штука', 'штуки'].includes(unit)) return { normalizedQty: qty, normalizedUnit: 'шт' };
+  if (!unit) return { normalizedQty: qty, normalizedUnit: 'шт' }; // «2» — две штуки
+  return { normalizedQty: qty, normalizedUnit: unit }; // «ст. л.», «пучок» — своя единица, складываем только с такой же
+}
+
+/** Нормализация названия продукта для объединения: регистр и лишние пробелы */
+export function normalizeProductName(name) {
+  return normalizeQuery(name);
+}
+
+/** Красивое количество без ошибок двоичного округления: 1500 г → «1,5 кг», 250 г → «250 г» */
+export function formatAmount(qty, unit) {
+  if (unit === 'г' && qty >= 1000) return `${String(qty / 1000).replace('.', ',')} кг`;
+  if (unit === 'мл' && qty >= 1000) return `${String(qty / 1000).replace('.', ',')} л`;
+  const n = String(Number.isInteger(qty) ? qty : String(qty).replace('.', ','));
+  return `${n} ${unit}`;
+}
+
+/**
+ * Объединение ингредиентов выбранных рецептов в позиции покупок.
+ * Складываются только совместимые единицы; несовместимые остаются отдельными частями
+ * одной позиции; неточные («по вкусу») не складываются. Разбивка по блюдам сохраняется
+ * в recipeSources каждой позиции (снимок — дальнейшие правки рецепта её не меняют).
+ * Возвращает [{ name, amount, recipeSources }].
+ */
+export function mergeRecipeIngredients(recipes, date, makeId) {
+  const byProduct = new Map(); // normName → позиция
+  for (const r of recipes) {
+    for (const ing of r.ingredients || []) {
+      const norm = normalizeProductName(ing.name);
+      if (!norm) continue;
+      if (!byProduct.has(norm)) {
+        byProduct.set(norm, { name: ing.name.trim(), date, parts: new Map(), recipeSources: [] });
+      }
+      const pos = byProduct.get(norm);
+      const src = {
+        recipeId: r.id,
+        recipeTitleSnapshot: r.title,
+        ingredientNameSnapshot: ing.name,
+        originalAmount: ing.originalAmount || '',
+        normalizedQuantity: null,
+        normalizedUnit: null,
+      };
+      const parsed = parseAmount(ing.originalAmount);
+      if (parsed) {
+        src.normalizedQuantity = parsed.normalizedQty;
+        src.normalizedUnit = parsed.normalizedUnit;
+        const key = parsed.normalizedUnit;
+        const part = pos.parts.get(key) || { unit: key, qty: 0, count: 0 };
+        part.qty = Math.round((part.qty + parsed.normalizedQty) * 1000) / 1000;
+        part.count++;
+        pos.parts.set(key, part);
+      }
+      pos.recipeSources.push(src);
+    }
+  }
+  const out = [];
+  for (const pos of byProduct.values()) {
+    const amountParts = [...pos.parts.values()].map((p) => formatAmount(p.qty, p.unit));
+    const fuzzyCount = pos.recipeSources.filter((s) => s.normalizedQuantity === null).length;
+    if (fuzzyCount) amountParts.push([...new Set(pos.recipeSources.filter((s) => s.normalizedQuantity === null).map((s) => s.originalAmount || 'по вкусу'))].join(' + '));
+    out.push({ id: makeId(), name: pos.name, amount: amountParts.join(' + '), date: pos.date, recipeSources: pos.recipeSources });
+  }
+  return out;
+}
+
+/** Пересчитать отображаемое количество позиции покупки по снимкам источников (после слияния) */
+export function amountFromSources(recipeSources, date = null, makeId = () => 'x') {
+  const byRecipe = new Map();
+  for (const s of recipeSources) {
+    if (!byRecipe.has(s.recipeId)) byRecipe.set(s.recipeId, { id: s.recipeId, title: s.recipeTitleSnapshot, ingredients: [] });
+    byRecipe.get(s.recipeId).ingredients.push({ name: s.ingredientNameSnapshot, originalAmount: s.originalAmount });
+  }
+  const [pos] = mergeRecipeIngredients([...byRecipe.values()], date, makeId);
+  return pos ? pos.amount : '';
+}

@@ -1076,3 +1076,11 @@ button.slot-time:focus-visible { outline: 3px solid var(--focus, var(--accent));
 .btn-photo { margin-top: 0.3rem; }
 .check-list { display: grid; gap: 0.15rem; }
 .is-danger { color: var(--danger, #a3372d); }
+
+/* Покупки: позиции из рецептов */
+.shop-from-recipes { margin-bottom: 0.5rem; }
+.shop-amount { color: var(--accent); font-weight: 700; white-space: nowrap; margin-left: 0.35rem; }
+.shop-sources { display: block; color: var(--ink-2); font-size: 0.8rem; font-weight: 400; margin-top: 0.1rem; }
+.recipe-shop-row { align-items: flex-start; }
+.recipe-shop-name { display: grid; gap: 0.1rem; }
+.recipe-shop-meta { color: var(--ink-2); font-size: 0.8rem; font-weight: 400; }

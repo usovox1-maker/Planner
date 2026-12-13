@@ -12,6 +12,7 @@ import {
   moveTarget, moveTargetLabel, planTaskMove, makeBackup, parseBackup, backupDue, BACKUP_STORES,
   sortFolders, notesInFolder, folderNameError, prodDay,
   NOTE_KINDS, folderKind, composeNoteText, parseNoteFields, normalizeUrl,
+  mergeRecipeIngredients, amountFromSources, normalizeProductName, sortRecipes,
 } from './logic.js';
 
 const APP_VERSION = '2026.11.02-dr22';
@@ -449,12 +450,13 @@ function buildShopWidget(container) {
   });
   const addBtn = el('button', { type: 'submit', class: 'btn btn-primary', 'aria-label': 'Добавить покупку' }, icon('plus'), el('span', { class: 'add-label', text: 'Добавить' }));
   const form = el('form', { class: 'add-form', autocomplete: 'off' }, input, addBtn);
+  const fromRecipes = kind === 'shop' ? el('button', { type: 'button', class: 'btn btn-outline shop-from-recipes' }, icon('pot'), el('span', { text: 'Добавить из рецептов' })) : null;
   const empty = el('p', { class: 'shop-empty', text: 'На эту дату покупок пока нет' });
   const list = el('ul', { class: 'shop-list', 'aria-labelledby': titleId });
   const finish = el('button', { type: 'button', class: 'btn btn-danger-outline shop-finish' }, icon('check'), el('span', { text: 'Покупки окончены' }));
 
   const section = el('section', { class: 'card shop-card', 'aria-labelledby': titleId },
-    el('div', { class: 'shop-head' }, title, count), form, empty, list, finish);
+    el('div', { class: 'shop-head' }, title, count), form, ...(fromRecipes ? [fromRecipes] : []), empty, list, finish);
   container.append(section);
 
   form.addEventListener('submit', async (e) => {
@@ -471,6 +473,7 @@ function buildShopWidget(container) {
     if (!ok && !input.value) input.value = t;
   });
 
+  if (fromRecipes) fromRecipes.addEventListener('click', () => openRecipeShop());
   list.addEventListener('change', (e) => {
     const cb = e.target.closest('input[type="checkbox"][data-id]');
     if (cb) toggleBought(cb.dataset.id, cb.checked);
@@ -482,7 +485,7 @@ function buildShopWidget(container) {
   });
   finish.addEventListener('click', finishPurchases);
 
-  const w = { kind, title, count, empty, list, finish, input };
+  const w = { kind, title, count, empty, list, finish, input, fromRecipes };
   shopWidgets.push(w);
   return w;
 }
@@ -497,6 +500,7 @@ function renderShopWidget(w) {
     : (w.kind === 'shop' && rel ? rel : '');
   w.empty.hidden = items.length > 0;
   w.finish.hidden = items.length === 0;
+  if (w.fromRecipes) w.fromRecipes.hidden = data.recipes.length === 0;
 
   const focused = document.activeElement;
   const focusKey = focused && w.list.contains(focused) ? `${focused.dataset.act || 'cb'}:${focused.dataset.id}` : null;
@@ -510,6 +514,10 @@ function renderShopWidget(w) {
     }
     const cbId = `pc-${w.kind}-${p.id}`;
     const name = el('span', { class: 'shop-name' }, el('span', { class: 'shop-text', text: p.title }));
+    if (p.amount) name.append(el('span', { class: 'shop-amount', text: p.amount }));
+    if (p.recipeSources?.length) {
+      name.append(el('span', { class: 'shop-sources', text: p.recipeSources.map((s) => `${s.recipeTitleSnapshot}${s.originalAmount ? ' — ' + s.originalAmount : ''}`).join('; ') }));
+    }
     if (p.bought) name.append(el('span', { class: 'bought-label', text: '✓ Куплено' }));
     const li = el('li', { class: 'shop-item' + (p.bought ? ' is-bought' : '') },
       // Отмечается только квадратик слева; нажатие на текст ничего не меняет
@@ -2112,7 +2120,82 @@ function setupInstall() {
   updateInstallUi();
 }
 
+/* ================= Ингредиенты из рецептов → покупки ================= */
+
+/**
+ * Диалог «Добавить в покупки»: выбор нескольких блюд и даты.
+ * Ингредиенты объединяются по продукту и совместимым единицам;
+ * разбивка по блюдам сохраняется снимком (recipeSources) и больше не меняется.
+ */
+function openRecipeShop(preselectId = null) {
+  const list = $('#recipeShopList');
+  const sorted = sortRecipes(data.recipes);
+  if (!sorted.length) { toast('Сначала добавьте рецепт'); return; }
+  list.replaceChildren(...sorted.map((r) => {
+    const n = (r.ingredients || []).length;
+    return el('label', { class: 'check-row recipe-shop-row' },
+      el('input', { type: 'checkbox', value: r.id, checked: r.id === preselectId }),
+      el('span', { class: 'check-box', 'aria-hidden': 'true' }, icon('check')),
+      el('span', { class: 'recipe-shop-name' },
+        el('span', { text: r.title }),
+        el('span', { class: 'recipe-shop-meta', text: `${n} ${plural(n, ['ингредиент', 'ингредиента', 'ингредиентов'])}` })));
+  }));
+  $('#recipeShopDate').value = ui.date;
+  $('#recipeShopError').hidden = true;
+  openDialog($('#dlgRecipeShop'));
+}
+
+async function submitRecipeShop(e) {
+  e.preventDefault();
+  const date = $('#recipeShopDate').value;
+  const err = $('#recipeShopError');
+  if (!fromKey(date)) { err.textContent = 'Выберите дату.'; err.hidden = false; return; }
+  const chosen = [...$('#recipeShopList').querySelectorAll('input:checked')]
+    .map((i) => data.recipes.find((r) => r.id === i.value)).filter(Boolean);
+  if (!chosen.length) { err.textContent = 'Выберите хотя бы одно блюдо.'; err.hidden = false; return; }
+  $('#dlgRecipeShop').close('ok');
+  await addRecipeIngredients(chosen, date);
+}
+
+/** Добавить ингредиенты блюд в покупки на дату (из диалога или со страницы рецепта) */
+async function addRecipeIngredients(recipes, date) {
+  const drafts = mergeRecipeIngredients(recipes, date, db.uid);
+  if (!drafts.length) { toast('В этих блюдах нет ингредиентов'); return; }
+  const dayPurchases = purchasesFor(date);
+  let added = 0, merged = 0;
+  try {
+    for (const d of drafts) {
+      const norm = normalizeProductName(d.name);
+      // Повторное добавление сливается с такой же позицией этого дня: источники дописываются,
+      // сумма пересчитывается — нечитаемых дублей не появляется
+      const existing = dayPurchases.find((p) => p.recipeSources && normalizeProductName(p.title) === norm && !p.bought);
+      if (existing) {
+        existing.recipeSources = [...existing.recipeSources, ...d.recipeSources];
+        existing.amount = amountFromSources(existing.recipeSources);
+        await db.put('purchases', existing);
+        merged++;
+      } else {
+        const item = { id: d.id, date, title: d.name, amount: d.amount, recipeSources: d.recipeSources, bought: false, seq: nextSeq(), createdAt: Date.now() };
+        await db.put('purchases', item);
+        data.purchases.push(item);
+        dayPurchases.push(item);
+        added++;
+      }
+    }
+  } catch {
+    toast('Не удалось сохранить покупки');
+    return;
+  }
+  afterPurchasesChange();
+  const dishes = plural(recipes.length, ['блюда', 'блюд', 'блюд']);
+  toast(`Ингредиенты ${recipes.length} ${dishes} добавлены на ${formatLong(date)}${merged ? `, объединено с имеющимися: ${merged}` : ''}`);
+  if (ui.section !== 'shop') setSection('shop');
+}
+
+  $('#formRecipeShop').addEventListener('submit', submitRecipeShop);
+
 /* ================= Резервная копия ================= */
+
 
 const BACKUP_SNOOZE_DAYS = 7;
 
@@ -2502,7 +2585,8 @@ const birthdays = createBirthdays({
 
 const recipes = createRecipes({
   db, data, el, icon, openDialog, confirmAction, toast, $, uid: db.uid,
-  onChange: () => updateBackupBanner(),
+  addToPurchases: (recipeId) => openRecipeShop(recipeId),
+  onChange: () => { renderShopAll(); updateBackupBanner(); },
 });
 
 async function main() {
