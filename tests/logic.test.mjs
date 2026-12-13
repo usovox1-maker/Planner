@@ -8,7 +8,7 @@ import {
   birthdayOn, birthdayError, isLeapYear,
   makeBackup, parseBackup, backupDue, prodDay,
   RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes,
-  parseAmount, formatAmount, mergeRecipeIngredients, normalizeProductName,
+  parseAmount, formatAmount, mergeRecipeIngredients, normalizeProductName, recipeShareText,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -297,4 +297,15 @@ test('слияние: «Картофель» и «картофельное пю�
   let n = 0;
   const out = mergeRecipeIngredients([a, b], '2026-12-13', () => 'id' + (++n));
   assert.equal(out.length, 2);
+});
+
+test('публикация: текст рецепта — название, ингредиенты, этапы по порядку', () => {
+  const text = recipeShareText({
+    title: 'Борщ',
+    ingredients: [{ name: 'Картофель', originalAmount: '1 кг' }, { name: 'Соль', originalAmount: '' }],
+    steps: ['Сварить бульон.', 'Добавить овощи.'],
+  });
+  const want = ['Борщ', '', 'Ингредиенты:', '— Картофель — 1 кг', '— Соль', '', 'Приготовление:', '1. Сварить бульон.', '2. Добавить овощи.'].join('\n');
+  assert.equal(text, want);
+  assert.equal(recipeShareText({ title: 'Пустой', ingredients: [], steps: [] }), 'Пустой');
 });

@@ -65,6 +65,13 @@ export async function mediaUrl(id) {
   return url;
 }
 
+/** Достать Blob изображения (для «Поделиться» и резервной копии) */
+export async function getMediaBlob(id) {
+  if (!id) return null;
+  const rec = await db.get('media', id).catch(() => null);
+  return rec && rec.blob ? rec.blob : null;
+}
+
 /** Удалить медиа, только если на него больше нет ссылок. Возвращает true, если удалено. */
 export async function deleteMediaIfUnused(id, isUsed) {
   if (!id) return false;

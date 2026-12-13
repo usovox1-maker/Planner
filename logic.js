@@ -1154,3 +1154,17 @@ export function amountFromSources(recipeSources, date = null, makeId = () => 'x'
   const [pos] = mergeRecipeIngredients([...byRecipe.values()], date, makeId);
   return pos ? pos.amount : '';
 }
+
+/* ================= Публикация рецепта ================= */
+
+/** Текст рецепта для «Поделиться»: название, ингредиенты, этапы (фото идёт файлом) */
+export function recipeShareText(r) {
+  const parts = [r.title];
+  if (r.ingredients?.length) {
+    parts.push('', 'Ингредиенты:', ...r.ingredients.map((i) => `— ${i.name}${i.originalAmount ? ' — ' + i.originalAmount : ''}`));
+  }
+  if (r.steps?.length) {
+    parts.push('', 'Приготовление:', ...r.steps.map((s, n) => `${n + 1}. ${s}`));
+  }
+  return parts.join('\n');
+}

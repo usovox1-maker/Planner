@@ -1,7 +1,7 @@
 // Раздел «Рецепты»: локальная кулинарная книга. Всё хранится на этом устройстве:
 // записи — в IndexedDB (хранилище recipes), фотографии — в media (через media.js).
-import { RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes, normalizeTitle } from './logic.js';
-import { saveImageFile, mediaUrl, deleteMediaIfUnused } from './media.js';
+import { RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes, normalizeTitle, recipeShareText } from './logic.js';
+import { saveImageFile, mediaUrl, getMediaBlob, deleteMediaIfUnused } from './media.js';
 
 export function createRecipes(ctx) {
   const { db, data, el, icon, openDialog, confirmAction, toast, $, uid, onChange } = ctx;
@@ -114,6 +114,7 @@ export function createRecipes(ctx) {
         r.sourceUrl ? el('p', { class: 'recipe-source' }, 'Источник: ', el('a', { href: r.sourceUrl, target: '_blank', rel: 'noopener noreferrer', text: r.sourceUrl })) : null,
         el('div', { class: 'dialog-actions recipe-actions' },
           el('button', { type: 'button', class: 'btn btn-primary', onclick: () => ctx.addToPurchases(r.id) }, icon('cart'), 'Добавить в покупки'),
+          el('button', { type: 'button', class: 'btn btn-outline', onclick: () => share(r.id) }, icon('upload'), 'Поделиться'),
           el('button', { type: 'button', class: 'btn btn-outline', onclick: () => openForm(r.id) }, icon('edit'), 'Изменить'),
           el('button', { type: 'button', class: 'btn btn-ghost is-danger', onclick: () => remove(r.id) }, icon('trash'), 'Удалить'))));
   }
@@ -233,6 +234,77 @@ export function createRecipes(ctx) {
       render();
       onChange();
     });
+  }
+
+  /* ---------- Поделиться ---------- */
+
+  function safeFileName(title) {
+    return (title.replace(/[\\/:*?"<>|]/g, ' ').trim().replace(/\s+/g, '-') || 'recipe').slice(0, 60);
+  }
+
+  /**
+   * Отправить рецепт: фото + название + ингредиенты + этапы.
+   * Android — системное «Поделиться» с временным файлом фото;
+   * в браузере — Web Share API с файлом, иначе текст + отдельное сохранение фото.
+   * Отмена системного меню — не ошибка.
+   */
+  async function share(id) {
+    const r = byId(id);
+    if (!r) return;
+    const text = recipeShareText(r);
+    const blob = r.photoMediaId ? await getMediaBlob(r.photoMediaId) : null;
+
+    // Android (Capacitor): фото временным файлом, системное меню
+    const C = window.Capacitor;
+    if (C && C.isNativePlatform && C.isNativePlatform()) {
+      const FS = C.Plugins?.Filesystem, Share = C.Plugins?.Share;
+      if (FS && Share) {
+        let uri = null;
+        try {
+          if (blob) {
+            const res = await FS.writeFile({ path: `${safeFileName(r.title)}.jpg`, data: blob, directory: 'CACHE' });
+            uri = res.uri;
+          }
+          await Share.share({ title: r.title, text, ...(uri ? { files: [uri] } : {}), dialogTitle: 'Поделиться рецептом' });
+          return;
+        } catch (e) {
+          if (/cancel/i.test(String(e && (e.message || e)))) return; // отмена — не ошибка
+        } finally {
+          // Временный файл удаляем только после завершения операции
+          if (uri) { try { await FS.deleteFile({ path: `${safeFileName(r.title)}.jpg`, directory: 'CACHE' }); } catch {} }
+        }
+      }
+    }
+
+    // Браузер: Web Share API с файлом, если поддерживается
+    if (blob && navigator.canShare) {
+      const file = new File([blob], `${safeFileName(r.title)}.jpg`, { type: blob.type || 'image/jpeg' });
+      try {
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ title: r.title, text, files: [file] });
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    if (navigator.share) {
+      try { await navigator.share({ title: r.title, text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+
+    // Запасной сценарий: текст в буфер, фото — отдельным файлом
+    let copied = false;
+    try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `${safeFileName(r.title)}.jpg`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    toast(copied
+      ? 'Текст рецепта скопирован' + (blob ? ', фотография сохранена в загрузки' : '')
+      : 'Не удалось поделиться — скопируйте текст вручную со страницы рецепта');
   }
 
   /* ---------- События ---------- */
