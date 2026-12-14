@@ -1168,3 +1168,70 @@ export function recipeShareText(r) {
   }
   return parts.join('\n');
 }
+
+/* ================= Фильмы ================= */
+
+/** Начальные жанровые группы (пользователь может добавлять свои) */
+export const MOVIE_BASE_GENRES = ['Триллеры', 'Ужасы', 'Комедии'];
+
+export const MOVIE_STATUSES = { want: 'Хочу посмотреть', watched: 'Просмотрен' };
+
+export const MOVIE_SORTS = ['added', 'watched', 'year', 'rating', 'genre'];
+
+/** Поиск и фильтры фильмов: название (подстрока, без регистра), жанр, статус */
+export function filterMovies(movies, { query = '', genre = 'all', status = 'all' } = {}) {
+  const q = normalizeQuery(query);
+  return movies.filter((m) => {
+    if (status !== 'all' && m.status !== status) return false;
+    if (genre !== 'all' && !(m.genres || []).includes(genre)) return false;
+    return !q || normalizeQuery(m.title).includes(q);
+  });
+}
+
+/** Все жанры для фильтров: базовые + пользовательские + использованные в фильмах, без дублей, по алфавиту */
+export function allMovieGenres(movies, userGenres = []) {
+  const set = new Set([...MOVIE_BASE_GENRES, ...userGenres.map((g) => g.name), ...movies.flatMap((m) => m.genres || [])]);
+  return [...set].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+/**
+ * Все пять сортировок. Отсутствие даты/оценки — не ноль и не ошибка:
+ * такие записи не исчезают и предсказуемо в конце соответствующей сортировки.
+ */
+export function sortMovies(movies, sort = 'added') {
+  const list = [...movies];
+  const byTitle = (a, b) => a.title.localeCompare(b.title, 'ru');
+  const tail = (v) => (v === null || v === undefined || v === '' || v === 0);
+  if (sort === 'watched') {
+    return list.sort((a, b) => (tail(a.watchedDate) ? 1 : tail(b.watchedDate) ? -1 : String(b.watchedDate).localeCompare(String(a.watchedDate))) || byTitle(a, b));
+  }
+  if (sort === 'year') {
+    return list.sort((a, b) => (tail(a.year) ? 1 : tail(b.year) ? -1 : b.year - a.year) || byTitle(a, b));
+  }
+  if (sort === 'rating') {
+    return list.sort((a, b) => (tail(a.rating) ? 1 : tail(b.rating) ? -1 : b.rating - a.rating) || byTitle(a, b));
+  }
+  if (sort === 'genre') {
+    // положение — по первому жанру из карточки; без жанра — в конец; внутри — по названию
+    return list.sort((a, b) => {
+      const ga = (a.genres || [])[0] || null, gb = (b.genres || [])[0] || null;
+      if (!ga) return 1; if (!gb) return -1;
+      return ga.localeCompare(gb, 'ru') || byTitle(a, b);
+    });
+  }
+  return list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+}
+
+/** Проверка записи фильма. Возвращает текст ошибки или ''. */
+export function movieError({ title }) {
+  if (!normalizeTitle(title)) return 'Введите название фильма.';
+  return '';
+}
+
+/** Проверка названия жанра: не пустое и без дублей (без учёта регистра) */
+export function genreNameError(name, existing) {
+  const v = normalizeTitle(name);
+  if (!v) return 'Введите название жанра.';
+  if (existing.some((g) => g.toLocaleLowerCase('ru') === v.toLocaleLowerCase('ru'))) return 'Такой жанр уже есть.';
+  return '';
+}

@@ -9,6 +9,7 @@ import {
   makeBackup, parseBackup, backupDue, prodDay,
   RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes,
   parseAmount, formatAmount, mergeRecipeIngredients, normalizeProductName, recipeShareText,
+  MOVIE_BASE_GENRES, filterMovies, sortMovies, allMovieGenres, movieError, genreNameError,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -308,4 +309,35 @@ test('публикация: текст рецепта — название, ин
   const want = ['Борщ', '', 'Ингредиенты:', '— Картофель — 1 кг', '— Соль', '', 'Приготовление:', '1. Сварить бульон.', '2. Добавить овощи.'].join('\n');
   assert.equal(text, want);
   assert.equal(recipeShareText({ title: 'Пустой', ingredients: [], steps: [] }), 'Пустой');
+});
+
+const M = [
+  { id: '1', title: 'Игры разума', year: 2001, genres: ['Триллеры'], status: 'watched', rating: 5, watchedDate: '2026-11-18', addedAt: 4 },
+  { id: '2', title: 'Другие', year: 2001, genres: ['Ужасы', 'Триллеры'], status: 'want', rating: null, watchedDate: null, addedAt: 3 },
+  { id: '3', title: '1+1', year: 2011, genres: ['Комедии'], status: 'watched', rating: null, watchedDate: null, addedAt: 2 },
+  { id: '4', title: 'Аватар', year: null, genres: [], status: 'want', rating: null, watchedDate: null, addedAt: 1 },
+];
+
+test('фильмы: поиск по названию, фильтр жанра и статуса сочетаются', () => {
+  assert.deepEqual(filterMovies(M, { query: 'ДРУГИЕ' }).map((m) => m.id), ['2']);
+  assert.deepEqual(filterMovies(M, { genre: 'Триллеры' }).map((m) => m.id), ['1', '2']);
+  assert.deepEqual(filterMovies(M, { status: 'watched' }).map((m) => m.id), ['1', '3']);
+  assert.deepEqual(filterMovies(M, { genre: 'Триллеры', status: 'watched' }).map((m) => m.id), ['1']);
+  assert.deepEqual(filterMovies(M, { query: '  игры ' }).map((m) => m.id), ['1']);
+});
+
+test('фильмы: все пять сортировок; записи без даты/оценки/года — в конце, не исчезают', () => {
+  assert.deepEqual(sortMovies(M, 'added').map((m) => m.id), ['1', '2', '3', '4']);
+  assert.deepEqual(sortMovies(M, 'watched').map((m) => m.id), ['1', '2', '3', '4']); // без даты — в конце в исходном порядке
+  assert.deepEqual(sortMovies(M, 'year').map((m) => m.id), ['3', '2', '1', '4']); // одинаковый год — по названию; без года — в конце
+  assert.deepEqual(sortMovies(M, 'rating').map((m) => m.id), ['1', '2', '3', '4']); // null ≠ 0, без оценки — в конце, добавление сверху
+  assert.deepEqual(sortMovies(M, 'genre').map((m) => m.id), ['3', '1', '2', '4']); // Комедии < Триллеры < Ужасы; без жанра — в конце
+});
+
+test('фильмы: жанры — базовые + пользовательские + из карточек, без дублей', () => {
+  assert.deepEqual(allMovieGenres(M, [{ id: 'g1', name: 'Детективы' }]), ['Детективы', 'Комедии', 'Триллеры', 'Ужасы']);
+  assert.equal(genreNameError('', []), 'Введите название жанра.');
+  assert.equal(genreNameError('триллеры', MOVIE_BASE_GENRES), 'Такой жанр уже есть.');
+  assert.equal(genreNameError('Детективы', MOVIE_BASE_GENRES), '');
+  assert.equal(movieError({ title: '' }), 'Введите название фильма.');
 });

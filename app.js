@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { createCycle } from './cycle.js';
 import { createBirthdays } from './birthdays.js';
 import { createRecipes } from './recipes.js';
+import { createMovies } from './movies.js';
 import {
   todayKey, fromKey, addDays, shiftPeriod, weekDays, monthGrid, sameMonth,
   formatLong, formatDayTitle, formatWeekTitle, formatMonthTitle, relativeLabel, plural,
@@ -37,6 +38,7 @@ const ui = {
   vacTab: 'time',
   showHidden: false,
   full: false, // страница дня на весь экран
+  notesTab: 'notes', // 'notes' | 'movies'
 };
 
 // Откуда открыта страница дня на весь экран (не сохраняется между запусками)
@@ -323,10 +325,24 @@ function renderSection() {
   $$('.view').forEach((v) => (v.hidden = v.dataset.view !== ui.section));
   $('#pageTitle').textContent = SECTION_TITLES[ui.section];
   document.title = SECTION_TITLES[ui.section] + ' — Планировщик';
-  if (ui.section === 'notes') renderNotes();
+  if (ui.section === 'notes') { setNotesTab(ui.notesTab); renderNotes(); }
   if (ui.section === 'recipes') recipes.render();
   if (ui.section === 'cycle') cycle.render();
   if (ui.section === 'birthdays') birthdays.render();
+}
+
+/** Переключение вкладок «Заметки / Фильмы» внутри раздела «Заметки» */
+function setNotesTab(tab) {
+  ui.notesTab = tab === 'movies' ? 'movies' : 'notes';
+  const isMovies = ui.notesTab === 'movies';
+  $('#tabNotes').setAttribute('aria-pressed', String(!isMovies));
+  $('#tabMovies').setAttribute('aria-pressed', String(isMovies));
+  $('#moviesCount').textContent = movies.count() ? String(movies.count()) : '';
+  $('#notesArea').hidden = isMovies;
+  $('#notesEditorPane').hidden = isMovies;
+  if (isMovies) { $('#moviePage').hidden = false; movies.render(); }
+  else { $('#moviesPane').hidden = true; $('#moviePage').hidden = true; }
+  persistUi();
 }
 
 function setDate(key) {
@@ -2589,6 +2605,11 @@ const recipes = createRecipes({
   onChange: () => { renderShopAll(); updateBackupBanner(); },
 });
 
+const movies = createMovies({
+  db, data, el, icon, openDialog, confirmAction, toast, $, uid: db.uid,
+  onChange: () => updateBackupBanner(),
+});
+
 async function main() {
   restoreUi();
   document.body.append(hiddenDate);
@@ -2600,6 +2621,7 @@ async function main() {
   await loadData();
   await cycle.load();
   await recipes.load();
+  await movies.load();
   await birthdays.load();
   await restoreDraft();
 
@@ -2626,6 +2648,9 @@ async function main() {
   cycle.bind((s) => setSection(s));
   birthdays.bind();
   recipes.bind();
+  movies.bind();
+  $('#tabNotes').addEventListener('click', () => setNotesTab('notes'));
+  $('#tabMovies').addEventListener('click', () => setNotesTab('movies'));
   birthdays.render();
   setupServiceWorker();
 

@@ -250,6 +250,11 @@
       <section class="view" id="view-notes" data-view="notes" hidden aria-labelledby="pageTitle">
         <div class="split notes-split" id="notesSplit">
           <div class="pane notes-list-pane">
+            <div class="notes-tabs" id="notesTabs" role="group" aria-label="Разделы заметок">
+              <button type="button" class="notes-tab" id="tabNotes" aria-pressed="true">Заметки</button>
+              <button type="button" class="notes-tab" id="tabMovies" aria-pressed="false">Фильмы <span id="moviesCount"></span></button>
+            </div>
+            <div id="notesArea">
             <div class="notes-tools">
               <label class="search">
                 <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
@@ -267,6 +272,34 @@
             </div>
             <p class="notes-hint" id="notesHint" role="status"></p>
             <div id="notesList"></div>
+            </div>
+
+            <div class="movies-pane" id="moviesPane" hidden>
+              <div class="notes-tools">
+                <label class="search">
+                  <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+                  <span class="visually-hidden">Поиск по названию</span>
+                  <input type="search" id="movieSearch" placeholder="Поиск по названию" autocomplete="off" enterkeyhint="search">
+                </label>
+                <button type="button" class="btn btn-primary" id="btnNewMovie">
+                  <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Добавить фильм</span>
+                </button>
+              </div>
+              <label class="movies-sort">
+                <span class="visually-hidden">Сортировка</span>
+                <select id="movieSort" aria-label="Сортировка"></select>
+              </label>
+              <div class="chip-row" id="movieGenres"></div>
+              <div class="status-tabs" id="movieStatusTabs" role="group" aria-label="Статус"></div>
+              <div class="movie-grid" id="movieGrid"></div>
+              <div class="card empty-card" id="moviesEmptyAll" hidden>
+                <p class="dialog-text">Фильмов пока нет. Нажмите «Добавить фильм», чтобы начать коллекцию.</p>
+              </div>
+              <div class="card empty-card" id="moviesEmptySearch" hidden>
+                <p class="dialog-text">Ничего не найдено. Попробуйте изменить запрос или выбрать другой жанр.</p>
+              </div>
+            </div>
+            <div id="moviePage" hidden></div>
           </div>
 
           <div class="pane notes-editor-pane" id="notesEditorPane">
@@ -948,6 +981,92 @@
       <div class="dialog-actions">
         <button type="submit" class="btn btn-primary" value="ok">Добавить ингредиенты</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgMovie" aria-labelledby="movieDlgTitle">
+    <form method="dialog" class="dialog-body" id="formMovie" novalidate>
+      <div class="dialog-head">
+        <h2 id="movieDlgTitle" class="dialog-title">Новый фильм</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="field">
+        <span class="field-label">Постер</span>
+        <div class="movie-poster-preview" id="moviePosterPreview" hidden></div>
+        <p class="dialog-note" id="moviePosterNote"></p>
+        <label class="btn btn-outline btn-photo">
+          <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>Выбрать постер</span>
+          <input type="file" id="moviePosterFile" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Название</span>
+        <input type="text" id="movieTitle" autocomplete="off">
+      </label>
+      <div class="form-row">
+        <label class="field">
+          <span class="field-label">Год</span>
+          <input type="number" id="movieYear" min="1900" max="2100" placeholder="Необязательно">
+        </label>
+      </div>
+      <div class="field">
+        <span class="field-label" id="movieGenresLabel">Жанры (можно несколько)</span>
+        <div id="movieGenresBox" role="group" aria-labelledby="movieGenresLabel"></div>
+      </div>
+      <label class="field">
+        <span class="field-label">Краткое описание</span>
+        <textarea id="movieDesc" rows="3" placeholder="О чём фильм (необязательно)"></textarea>
+      </label>
+      <label class="field">
+        <span class="field-label">Ссылка на источник</span>
+        <input type="text" id="movieSource" inputmode="url" placeholder="https://… (необязательно)">
+      </label>
+      <p class="banner-msg is-error" id="movieError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" value="ok">Сохранить фильм</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgMovieWatched" aria-labelledby="movieWatchedTitle">
+    <form method="dialog" class="dialog-body" id="formMovieWatched" novalidate>
+      <div class="dialog-head">
+        <h2 id="movieWatchedTitle" class="dialog-title">Отметить просмотр</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="field">
+        <span class="field-label">Дата просмотра</span>
+        <input type="date" id="watchedDate" required>
+      </label>
+      <div class="field">
+        <span class="field-label">Моя оценка (необязательно)</span>
+        <div class="movie-rating" id="watchedRating" role="group" aria-label="Оценка от 1 до 5"></div>
+      </div>
+      <label class="field">
+        <span class="field-label">Впечатления</span>
+        <textarea id="watchedImpressions" rows="4" placeholder="Что понравилось или не понравилось?"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" value="ok">Сохранить в историю</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgGenre" aria-labelledby="genreDlgTitle">
+    <form method="dialog" class="dialog-body" id="formGenre" novalidate>
+      <div class="dialog-head">
+        <h2 id="genreDlgTitle" class="dialog-title">Новый жанр</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="field">
+        <span class="field-label">Название жанра</span>
+        <input type="text" id="genreName" autocomplete="off" placeholder="Например, Детективы">
+      </label>
+      <p class="banner-msg is-error" id="genreError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" value="ok">Добавить жанр</button>
+      </div>
+      <div id="genreList" hidden></div>
     </form>
   </dialog>
 

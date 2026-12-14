@@ -20,6 +20,7 @@ const ASSETS = [
   "./logic.js",
   "./media.js",
   "./recipes.js",
+  "./movies.js",
   "./manifest.webmanifest",
   "./styles.css"
 ];
