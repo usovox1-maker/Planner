@@ -75,12 +75,12 @@ jobs:
         run: |
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::Нет секрета KEYSTORE_B64 — ключ подписи не настроен"; exit 1; fi
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          echo "$KEYSTORE_B64" | base64 -d > planner.jks
+          echo "$KEYSTORE_B64" | base64 -d > planner-signing-key.p12
           "$BT/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
-          "$BT/apksigner" sign --ks planner.jks --ks-key-alias planner \
+          "$BT/apksigner" sign --ks planner-signing-key.p12 --ks-key-alias planner \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out planner.apk aligned.apk
           "$BT/apksigner" verify --print-certs planner.apk
-          rm planner.jks
+          rm planner-signing-key.p12
 
       - name: Публикация в Releases
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
