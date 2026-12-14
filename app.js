@@ -19,7 +19,7 @@ import {
   mergeRecipeIngredients, amountFromSources, normalizeProductName, sortRecipes, validateImportUrl,
 } from './logic.js';
 
-const APP_VERSION = '2026.11.02-dr22';
+const APP_VERSION = '2026.12.14-1';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

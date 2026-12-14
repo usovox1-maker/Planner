@@ -1,6 +1,6 @@
 // Service worker: кэширует оболочку приложения для работы без интернета.
 // Пользовательские записи хранятся в IndexedDB и этим файлом не затрагиваются.
-const VERSION = '2026.11.02-dr22';
+const VERSION = '2026.12.14-1';
 const CACHE = 'planner-shell-' + VERSION;
 const ASSETS = [
   "./",
