@@ -1235,3 +1235,140 @@ export function genreNameError(name, existing) {
   if (existing.some((g) => g.toLocaleLowerCase('ru') === v.toLocaleLowerCase('ru'))) return 'Такой жанр уже есть.';
   return '';
 }
+
+/* ================= Импорт по ссылке ================= */
+
+/**
+ * Проверка и нормализация адреса для импорта.
+ * Разрешены только корректные http/https; предпочтителен https.
+ * Возвращает нормализованный URL или null.
+ */
+export function validateImportUrl(input) {
+  const s = String(input || '').trim();
+  if (!s || s.length > 2048 || /\s/.test(s)) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null;
+    return u.href;
+  } catch { return null; }
+}
+
+/** Кандидаты JSON-LD из HTML: массив разобранных объектов (без выполнения скриптов) */
+export function jsonLdBlocks(html) {
+  const out = [];
+  const re = /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    try {
+      const parsed = JSON.parse(m[1].replace(/<!--|-->/g, '').trim());
+      out.push(...(Array.isArray(parsed) ? parsed : [parsed]));
+    } catch { /* битый блок — пропускаем */ }
+  }
+  return out;
+}
+
+/** Разворачивает @graph и массивы в плоский список сущностей */
+function* flattenLd(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { for (const n of node) yield* flattenLd(n); return; }
+  yield node;
+  if (Array.isArray(node['@graph'])) { for (const n of node['@graph']) yield* flattenLd(n); }
+}
+
+const ldType = (e) => [].concat(e && e['@type'] || []).map((t) => String(t).toLowerCase());
+const ldText = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' && typeof v.name === 'string' ? v.name : '');
+const ldImage = (v) => {
+  if (!v) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) return ldImage(v[0]);
+  if (typeof v === 'object') return v.url || v.contentUrl || '';
+  return '';
+};
+
+/** Сущность Schema.org Recipe из набора блоков (первая подходящая) */
+export function recipeFromJsonLd(blocks) {
+  for (const b of blocks) {
+    for (const e of flattenLd(b)) {
+      if (!ldType(e).includes('recipe')) continue;
+      const ingredients = [].concat(e.recipeIngredient || e.ingredients || []).map(ldText).map((s) => s.trim()).filter(Boolean);
+      const steps = [];
+      const instr = e.recipeInstructions;
+      if (typeof instr === 'string') steps.push(...instr.split('\n').map((s) => s.trim()).filter(Boolean));
+      else if (Array.isArray(instr)) {
+        for (const st of instr) {
+          if (typeof st === 'string') steps.push(st.trim());
+          else if (st && typeof st === 'object') {
+            const t = ldText(st.text) || ldText(st.name);
+            if (t && t.trim()) steps.push(t.trim());
+            if (Array.isArray(st.itemListElement)) for (const sub of st.itemListElement) { const t2 = ldText(sub.text) || ldText(sub.name); if (t2 && t2.trim()) steps.push(t2.trim()); }
+          }
+        }
+      }
+      return {
+        title: ldText(e.name).trim(),
+        ingredients: ingredients.map((line) => {
+          const m = line.match(/^(.*?)\s+[—–-]\s+(.+)$/);
+          return m ? { name: m[1].trim(), originalAmount: m[2].trim() } : { name: line, originalAmount: '' };
+        }),
+        steps,
+        imageUrl: ldImage(e.image),
+      };
+    }
+  }
+  return null;
+}
+
+/** Сущность Schema.org Movie из набора блоков */
+export function movieFromJsonLd(blocks) {
+  for (const b of blocks) {
+    for (const e of flattenLd(b)) {
+      if (!ldType(e).includes('movie')) continue;
+      const y = String(e.datePublished || '').slice(0, 4);
+      return {
+        title: ldText(e.name).trim(),
+        year: /^\d{4}$/.test(y) ? Number(y) : null,
+        description: ldText(e.description).trim(),
+        imageUrl: ldImage(e.image),
+        genres: [].concat(e.genre || []).map(ldText).map((s) => s.trim()).filter(Boolean),
+      };
+    }
+  }
+  return null;
+}
+
+/** Open Graph метатеги: { property/name → content } */
+export function openGraphTags(html) {
+  const out = {};
+  const re = /<meta\s+[^>]*>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const tag = m[0];
+    const prop = (tag.match(/(?:property|name)\s*=\s*["']([^"']+)["']/i) || [])[1];
+    const content = (tag.match(/content\s*=\s*["']([^"']*)["']/i) || [])[1];
+    if (prop && content !== undefined) out[prop.toLowerCase()] = content;
+  }
+  return out;
+}
+
+/** Данные фильма из Open Graph */
+export function movieFromOpenGraph(tags) {
+  if (!tags['og:title']) return null;
+  return {
+    title: String(tags['og:title'] || '').trim(),
+    year: null,
+    description: String(tags['og:description'] || '').trim(),
+    imageUrl: tags['og:image'] || '',
+    genres: [],
+  };
+}
+
+/** Санитизация текста из чужой страницы: убираем теги и опасные конструкции */
+export function sanitizeText(s) {
+  return String(s || '')
+    .replace(/<(script|style|iframe|object|embed|form)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

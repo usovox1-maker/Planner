@@ -10,6 +10,7 @@ import {
   RECIPE_GROUPS, filterRecipes, usedRecipeGroups, recipeError, parseIngredientsText, sortRecipes,
   parseAmount, formatAmount, mergeRecipeIngredients, normalizeProductName, recipeShareText,
   MOVIE_BASE_GENRES, filterMovies, sortMovies, allMovieGenres, movieError, genreNameError,
+  validateImportUrl, jsonLdBlocks, recipeFromJsonLd, movieFromJsonLd, openGraphTags, movieFromOpenGraph, sanitizeText,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -340,4 +341,52 @@ test('фильмы: жанры — базовые + пользовательск
   assert.equal(genreNameError('триллеры', MOVIE_BASE_GENRES), 'Такой жанр уже есть.');
   assert.equal(genreNameError('Детективы', MOVIE_BASE_GENRES), '');
   assert.equal(movieError({ title: '' }), 'Введите название фильма.');
+});
+
+test('импорт: разрешены только корректные http/https', () => {
+  assert.equal(validateImportUrl('https://eda.ru/recepty/1'), 'https://eda.ru/recepty/1');
+  assert.equal(validateImportUrl('eda.ru/recepty/1'), 'https://eda.ru/recepty/1'); // без схемы — добавляем https
+  assert.equal(validateImportUrl('http://example.com/a b'), null);
+  assert.equal(validateImportUrl('javascript:alert(1)'), null);
+  assert.equal(validateImportUrl('ftp://x.ru/f'), null);
+  assert.equal(validateImportUrl(''), null);
+  assert.equal(validateImportUrl('не ссылка'), null);
+});
+
+test('импорт: рецепт из Schema.org JSON-LD — название, ингредиенты, шаги', () => {
+  const html = '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Борщ","image":["https://x.ru/b.jpg"],"recipeIngredient":["Картофель — 1 кг","Соль — по вкусу"],"recipeInstructions":[{"@type":"HowToStep","text":"Сварить бульон."},{"@type":"HowToStep","text":"Добавить овощи."}]}</script></head><body></body></html>';
+  const r = recipeFromJsonLd(jsonLdBlocks(html));
+  assert.equal(r.title, 'Борщ');
+  assert.deepEqual(r.ingredients, [{ name: 'Картофель', originalAmount: '1 кг' }, { name: 'Соль', originalAmount: 'по вкусу' }]);
+  assert.deepEqual(r.steps, ['Сварить бульон.', 'Добавить овощи.']);
+  assert.equal(r.imageUrl, 'https://x.ru/b.jpg');
+});
+
+test('импорт: рецепт из @graph и строковых инструкций', () => {
+  const html = '<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},{"@type":"Recipe","name":"Медовик","recipeIngredient":["Мука","Мёд"],"recipeInstructions":"Замесить.' + '\\n' + 'Выпекать."}]}</script>';
+  const r = recipeFromJsonLd(jsonLdBlocks(html));
+  assert.equal(r.title, 'Медовик');
+  assert.deepEqual(r.steps, ['Замесить.', 'Выпекать.']);
+  assert.equal(recipeFromJsonLd(jsonLdBlocks('<p>нет разметки</p>')), null);
+  assert.deepEqual(jsonLdBlocks('<script type="application/ld+json">{битый</script>'), []);
+});
+
+test('импорт: фильм из JSON-LD и Open Graph', () => {
+  const html = '<script type="application/ld+json">{"@type":"Movie","name":"Игры разума","datePublished":"2001","description":"История математика.","image":"https://x.ru/p.jpg","genre":["Драма","Байопик"]}</script>';
+  const m = movieFromJsonLd(jsonLdBlocks(html));
+  assert.equal(m.title, 'Игры разума');
+  assert.equal(m.year, 2001);
+  assert.equal(m.description, 'История математика.');
+  assert.deepEqual(m.genres, ['Драма', 'Байопик']);
+  const og = movieFromOpenGraph(openGraphTags('<meta property="og:title" content="1+1"><meta property="og:description" content="Тёплая история."><meta property="og:image" content="https://x.ru/o.jpg">'));
+  assert.equal(og.title, '1+1');
+  assert.equal(og.description, 'Тёплая история.');
+  assert.equal(og.imageUrl, 'https://x.ru/o.jpg');
+  assert.equal(movieFromOpenGraph({}), null);
+});
+
+test('импорт: санитизация текста — без тегов и javascript:', () => {
+  assert.equal(sanitizeText('<b>Привет</b> <script>alert(1)</script>мир'), 'Привет мир');
+  assert.equal(sanitizeText('javascript:alert(1)'), 'alert(1)');
+  assert.equal(sanitizeText('  много   пробелов '), 'много пробелов');
 });

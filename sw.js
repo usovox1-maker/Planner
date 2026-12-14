@@ -21,6 +21,7 @@ const ASSETS = [
   "./media.js",
   "./recipes.js",
   "./movies.js",
+  "./importer.js",
   "./manifest.webmanifest",
   "./styles.css"
 ];

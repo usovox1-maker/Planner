@@ -1,6 +1,6 @@
 // Собирает папку www для Android-версии из файлов сайта.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-const FILES = ['index.html', 'app.js', 'logic.js', 'db.js', 'cycle.js', 'birthdays.js', 'recipes.js', 'media.js', 'movies.js', 'native.js', 'styles.css',
+const FILES = ['index.html', 'app.js', 'logic.js', 'db.js', 'cycle.js', 'birthdays.js', 'recipes.js', 'media.js', 'movies.js', 'importer.js', 'native.js', 'styles.css',
   'fonts.css', 'manifest.webmanifest', 'version.json'];
 const DIRS = ['icons', 'fonts'];
 rmSync('www', { recursive: true, force: true });

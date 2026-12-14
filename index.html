@@ -1021,6 +1021,7 @@
         <span class="field-label">Ссылка на источник</span>
         <input type="text" id="movieSource" inputmode="url" placeholder="https://… (необязательно)">
       </label>
+      <p class="banner-msg" id="movieImportNote" role="status" hidden>Данные загружены по ссылке. Проверьте и поправьте всё, что нужно, перед сохранением.</p>
       <p class="banner-msg is-error" id="movieError" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="submit" class="btn btn-primary" value="ok">Сохранить фильм</button>
@@ -1070,6 +1071,26 @@
     </form>
   </dialog>
 
+  <dialog class="dialog" id="dlgImport" aria-labelledby="importDlgTitle">
+    <form method="dialog" class="dialog-body" id="formImport" novalidate>
+      <div class="dialog-head">
+        <h2 id="importDlgTitle" class="dialog-title">Добавить по ссылке</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="dialog-text">Вставьте адрес страницы. После загрузки всё можно проверить и исправить до сохранения.</p>
+      <label class="field">
+        <span class="field-label">Адрес страницы</span>
+        <input type="text" id="importUrl" inputmode="url" placeholder="https://…" autocomplete="off">
+      </label>
+      <p class="banner-msg" id="importStatus" role="status" hidden></p>
+      <p class="banner-msg is-error" id="importError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" id="importSubmit" value="ok">Загрузить и проверить</button>
+        <button type="button" class="btn btn-outline" id="importManual">Заполнить вручную</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <dialog class="dialog" id="dlgRecipe" aria-labelledby="recipeDlgTitle">
@@ -1107,6 +1128,7 @@
         <span class="field-label">Ссылка на источник</span>
         <input type="text" id="recipeSource" inputmode="url" placeholder="https://… (необязательно)">
       </label>
+      <p class="banner-msg" id="recipeImportNote" role="status" hidden>Данные загружены по ссылке. Проверьте и поправьте всё, что нужно, перед сохранением.</p>
       <p class="banner-msg is-error" id="recipeError" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="submit" class="btn btn-primary" value="ok">Сохранить рецепт</button>

@@ -143,21 +143,25 @@ export function createMovies(ctx) {
 
   let posterDraft = null;
 
-  function openForm(id = null) {
+  function openForm(id = null, draft = null) {
     editingId = id;
-    posterDraft = null;
+    posterDraft = draft && draft.imageMedia ? draft.imageMedia : null;
     const m = id ? byId(id) : null;
     $('#movieDlgTitle').textContent = m ? 'Изменить фильм' : 'Новый фильм';
-    $('#movieTitle').value = m ? m.title : '';
-    $('#movieYear').value = m && m.year ? String(m.year) : '';
-    $('#movieDesc').value = m ? m.description || '' : '';
-    $('#movieSource').value = m ? m.sourceUrl || '' : '';
+    $('#movieImportNote').hidden = !draft;
+    $('#movieTitle').value = m ? m.title : (draft?.title || '');
+    $('#movieYear').value = m && m.year ? String(m.year) : (draft && draft.year ? String(draft.year) : '');
+    $('#movieDesc').value = m ? m.description || '' : (draft?.description || '');
+    $('#movieSource').value = m ? m.sourceUrl || '' : (draft?.sourceUrl || '');
     $('#movieError').hidden = true;
-    $('#movieGenresBox').replaceChildren(genresEditor(m ? m.genres || [] : []));
-    syncPosterPreview(m ? m.posterMediaId : null);
+    $('#movieGenresBox').replaceChildren(genresEditor(m ? m.genres || [] : draft?.genres || []));
+    syncPosterPreview(posterDraft ? posterDraft.id : m ? m.posterMediaId : null);
     openDialog($('#dlgMovie'));
     if (!m) $('#movieTitle').focus();
   }
+
+  /** Открыть редактор с данными, загруженными по ссылке (форма проверки перед сохранением) */
+  function openFormWithDraft(draft) { openForm(null, draft); }
 
   async function pickPoster(file) {
     if (!file) return;
@@ -337,7 +341,7 @@ export function createMovies(ctx) {
   /* ---------- События ---------- */
 
   function bind() {
-    $('#btnNewMovie').addEventListener('click', () => openForm());
+    $('#btnNewMovie').addEventListener('click', () => ctx.openImport('movie'));
     $('#movieSearch').addEventListener('input', (e) => { query = e.target.value; renderList(); });
     $('#movieSort').addEventListener('change', (e) => { sort = e.target.value; render(); });
     $('#formMovie').addEventListener('submit', submit);
@@ -346,5 +350,5 @@ export function createMovies(ctx) {
     $('#formGenre').addEventListener('submit', submitGenre);
   }
 
-  return { load, render, bind, count };
+  return { load, render, bind, count, openFormWithDraft };
 }

@@ -129,22 +129,27 @@ export function createRecipes(ctx) {
       }));
   }
 
-  async function openForm(id = null) {
+  async function openForm(id = null, draft = null) {
     editingId = id;
-    photoDraft = null;
+    photoDraft = draft && draft.imageMedia ? draft.imageMedia : null;
     const r = id ? byId(id) : null;
     $('#recipeDlgTitle').textContent = r ? 'Изменить рецепт' : 'Новый рецепт';
-    $('#recipeTitle').value = r ? r.title : '';
-    $('#recipeIngredients').value = r ? r.ingredients.map((i) => (i.originalAmount ? `${i.name} — ${i.originalAmount}` : i.name)).join('\n') : '';
-    $('#recipeSteps').value = r ? r.steps.join('\n') : '';
-    $('#recipeSource').value = r ? r.sourceUrl || '' : '';
+    $('#recipeImportNote').hidden = !draft;
+    $('#recipeTitle').value = r ? r.title : (draft?.title || '');
+    const ing = r ? r.ingredients : draft ? draft.ingredients : [];
+    $('#recipeIngredients').value = ing.map((i) => (i.originalAmount ? `${i.name} — ${i.originalAmount}` : i.name)).join('\n');
+    $('#recipeSteps').value = (r ? r.steps : draft ? draft.steps : []).join('\n');
+    $('#recipeSource').value = r ? r.sourceUrl || '' : (draft?.sourceUrl || '');
     $('#recipeError').hidden = true;
     const box = $('#recipeGroupsBox');
-    box.replaceChildren(groupsEditor(r ? r.groups || [] : []));
-    syncPhotoPreview(r ? r.photoMediaId : null);
+    box.replaceChildren(groupsEditor(r ? r.groups || [] : draft?.groups || []));
+    syncPhotoPreview(photoDraft ? photoDraft.id : r ? r.photoMediaId : null);
     openDialog($('#dlgRecipe'));
     if (!r) $('#recipeTitle').focus();
   }
+
+  /** Открыть редактор с данными, загруженными по ссылке (форма проверки перед сохранением) */
+  function openFormWithDraft(draft) { openForm(null, draft); }
 
   async function syncPhotoPreview(mediaId) {
     const img = $('#recipePhotoPreview');
@@ -310,12 +315,12 @@ export function createRecipes(ctx) {
   /* ---------- События ---------- */
 
   function bind() {
-    $('#btnRecipeNew').addEventListener('click', () => openForm());
+    $('#btnRecipeNew').addEventListener('click', () => ctx.openImport('recipe'));
     $('#recipeSearch').addEventListener('input', (e) => { query = e.target.value; renderList(); });
     $('#recipeSearchClear').addEventListener('click', () => { query = ''; $('#recipeSearch').value = ''; renderList(); $('#recipeSearch').focus(); });
     $('#formRecipe').addEventListener('submit', submit);
     $('#recipePhotoFile').addEventListener('change', (e) => { pickPhoto(e.target.files?.[0]); e.target.value = ''; });
   }
 
-  return { load, render, bind };
+  return { load, render, bind, openFormWithDraft };
 }

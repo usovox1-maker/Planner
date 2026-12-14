@@ -3,6 +3,7 @@ import { createCycle } from './cycle.js';
 import { createBirthdays } from './birthdays.js';
 import { createRecipes } from './recipes.js';
 import { createMovies } from './movies.js';
+import { importRecipe, importMovie, importErrorText } from './importer.js';
 import {
   todayKey, fromKey, addDays, shiftPeriod, weekDays, monthGrid, sameMonth,
   formatLong, formatDayTitle, formatWeekTitle, formatMonthTitle, relativeLabel, plural,
@@ -13,7 +14,7 @@ import {
   moveTarget, moveTargetLabel, planTaskMove, makeBackup, parseBackup, backupDue, BACKUP_STORES,
   sortFolders, notesInFolder, folderNameError, prodDay,
   NOTE_KINDS, folderKind, composeNoteText, parseNoteFields, normalizeUrl,
-  mergeRecipeIngredients, amountFromSources, normalizeProductName, sortRecipes,
+  mergeRecipeIngredients, amountFromSources, normalizeProductName, sortRecipes, validateImportUrl,
 } from './logic.js';
 
 const APP_VERSION = '2026.11.02-dr22';
@@ -2136,7 +2137,53 @@ function setupInstall() {
   updateInstallUi();
 }
 
+/* ================= Импорт по ссылке ================= */
+
+let importMode = 'recipe';
+
+function openImport(mode) {
+  importMode = mode;
+  $('#importDlgTitle').textContent = mode === 'recipe' ? 'Добавить рецепт' : 'Добавить фильм';
+  $('#importUrl').value = '';
+  $('#importStatus').hidden = true;
+  $('#importError').hidden = true;
+  $('#importSubmit').disabled = false;
+  openDialog($('#dlgImport'));
+  $('#importUrl').focus();
+}
+
+async function submitImport(e) {
+  e.preventDefault();
+  const url = $('#importUrl').value;
+  const errEl = $('#importError');
+  const stEl = $('#importStatus');
+  const btn = $('#importSubmit');
+  errEl.hidden = true;
+  btn.disabled = true;
+  stEl.textContent = 'Загружаю и проверяю страницу…';
+  stEl.hidden = false;
+  let r;
+  try {
+    r = importMode === 'recipe' ? await importRecipe(url) : await importMovie(url);
+  } catch {
+    r = { code: 'cors' };
+  }
+  btn.disabled = false;
+  stEl.hidden = true;
+  if (!r.ok) {
+    errEl.textContent = importErrorText(r.code) + (r.code !== 'bad-url' ? ' Ссылка сохранена — можно заполнить вручную.' : '');
+    errEl.hidden = false;
+    if (r.code === 'bad-url') $('#importUrl').focus();
+    return;
+  }
+  $('#dlgImport').close('ok');
+  if (r.data.imageError) toast('Картинку скачать не удалось — можно добавить вручную');
+  if (importMode === 'recipe') recipes.openFormWithDraft(r.data);
+  else movies.openFormWithDraft(r.data);
+}
+
 /* ================= Ингредиенты из рецептов → покупки ================= */
+
 
 /**
  * Диалог «Добавить в покупки»: выбор нескольких блюд и даты.
@@ -2209,6 +2256,14 @@ async function addRecipeIngredients(recipes, date) {
 }
 
   $('#formRecipeShop').addEventListener('submit', submitRecipeShop);
+  $('#formImport').addEventListener('submit', submitImport);
+  $('#importManual').addEventListener('click', () => {
+    const url = $('#importUrl').value.trim();
+    $('#dlgImport').close('cancel');
+    const draft = { sourceUrl: url && validateImportUrl(url) ? validateImportUrl(url) : '' };
+    if (importMode === 'recipe') recipes.openFormWithDraft(draft);
+    else movies.openFormWithDraft(draft);
+  });
 
 /* ================= Резервная копия ================= */
 
@@ -2602,11 +2657,13 @@ const birthdays = createBirthdays({
 const recipes = createRecipes({
   db, data, el, icon, openDialog, confirmAction, toast, $, uid: db.uid,
   addToPurchases: (recipeId) => openRecipeShop(recipeId),
+  openImport: (mode) => openImport(mode),
   onChange: () => { renderShopAll(); updateBackupBanner(); },
 });
 
 const movies = createMovies({
   db, data, el, icon, openDialog, confirmAction, toast, $, uid: db.uid,
+  openImport: (mode) => openImport(mode),
   onChange: () => updateBackupBanner(),
 });
 
