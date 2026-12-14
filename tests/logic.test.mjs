@@ -98,6 +98,35 @@ test('дни рождения: 29 февраля в невисокосный г�
   assert.equal(birthdayError({ name: 'А', day: 31, month: 4, year: '' }).length > 0, true);
 });
 
+test('копия v2: рецепты, фильмы, жанры и медиа ходят туда-обратно', () => {
+  const data = {
+    tasks: [], purchases: [{ id: 'p1', date: '2026-12-13', title: 'Картофель', amount: '1,5 кг', recipeSources: [{ recipeId: 'r1', recipeTitleSnapshot: 'Борщ', ingredientNameSnapshot: 'Картофель', originalAmount: '1 кг', normalizedQuantity: 1000, normalizedUnit: 'г' }], bought: false }],
+    notes: [], vacations: [], birthdays: [], noteFolders: [],
+    recipes: [{ id: 'r1', title: 'Борщ', ingredients: [{ id: 'i1', name: 'Картофель', originalAmount: '1 кг' }], steps: ['Варить.'], groups: ['Супы'], photoMediaId: 'm1' }],
+    movies: [{ id: 'f1', title: 'Игры разума', status: 'watched', genres: ['Триллеры'], rating: 5, watchedDate: '2026-11-18', posterMediaId: 'm2' }],
+    movieGenres: [{ id: 'g1', name: 'Детективы' }],
+  };
+  const media = [
+    { id: 'm1', mime: 'image/jpeg', size: 3, checksum: 'abc', b64: 'AQID' },
+    { id: 'm2', mime: 'image/png', size: 4, checksum: 'def', b64: 'AQIDBA==' },
+    { junk: true },
+  ];
+  const backup = makeBackup(data, new Date('2026-12-13T10:00:00Z'), { media, appVersion: '2026.12.13-1' });
+  assert.equal(backup.version, 2);
+  assert.equal(backup.appVersion, '2026.12.13-1');
+  assert.equal(backup.includeCycle, false);
+  const r = parseBackup(JSON.stringify(backup));
+  assert.equal(r.error, undefined);
+  assert.equal(r.data.recipes.length, 1);
+  assert.equal(r.data.recipes[0].photoMediaId, 'm1');
+  assert.equal(r.data.purchases[0].recipeSources[0].recipeTitleSnapshot, 'Борщ');
+  assert.equal(r.data.movies.length, 1);
+  assert.equal(r.data.movies[0].rating, 5);
+  assert.equal(r.data.movieGenres.length, 1);
+  assert.equal(r.media.length, 2);
+  assert.equal(r.skippedMedia, 1);
+});
+
 test('копия: цикл не попадает в файл без явного выбора', () => {
   const data = { tasks: [], purchases: [], notes: [], vacations: [], birthdays: [], noteFolders: [], cycle: [{ id: '2026-10-01', date: '2026-10-01', period: true }] };
   const no = makeBackup(data, new Date(), {});
@@ -118,15 +147,19 @@ test('копия v3 (2026-10-27): старые дела с повторами ч
   assert.equal(r.data.cycle, undefined);
 });
 
-test('копия образца (2026-11-10): читается; ДР в формате date пока пропускаются со счётчиком', () => {
-  // Формат ДР образца {date: '1988-05-03'} отличается от эталона {day, month, year}.
-  // Сейчас такие записи отбраковываются; преобразование добавим на этапе резервных копий.
+test('копия образца (2026-11-10): читается; ДР в формате date преобразуются', () => {
+  // Формат ДР образца {date: '1988-05-03'} преобразуется в {day, month, year} без потери записей
   const r = parseBackup(fixture('backup-v5-2026-11-10.json'));
   assert.equal(r.error, undefined);
   assert.equal(r.data.tasks.length, 1);
   assert.equal(r.data.noteFolders.length, 1);
-  assert.equal(r.data.birthdays.length, 0);
-  assert.ok(r.skipped >= 2);
+  assert.equal(r.data.birthdays.length, 2);
+  assert.equal(r.data.birthdays[0].day, 3);
+  assert.equal(r.data.birthdays[0].month, 5);
+  assert.equal(r.data.birthdays[0].year, 1988);
+  assert.equal(r.data.birthdays[1].day, 29);
+  assert.equal(r.data.birthdays[1].month, 2);
+  assert.equal(r.data.birthdays[1].year, 2000);
 });
 
 test('копия эталона с циклом: отметки и настройки читаются, надгробия — в deleted', () => {
@@ -142,14 +175,14 @@ test('копия эталона с циклом: отметки и настро�
   assert.ok(Array.isArray(r.deleted));
 });
 
-test('повреждённая копия: годное восстанавливается, мусор считается', () => {
+test('повреждённая копия: годное восстанавливается, мусор и дубли считаются', () => {
   const r = parseBackup(fixture('backup-corrupted.json'));
   assert.equal(r.error, undefined);
-  // Эталон не убирает дубли по id — оба ok1 проходят. Уборку дублей добавим на этапе резервных копий.
-  assert.equal(r.data.tasks.length, 2);
+  // Дубли по id убираются: из двух ok1 остаётся первый
+  assert.equal(r.data.tasks.length, 1);
   assert.equal(r.data.tasks[0].id, 'ok1');
   assert.equal(r.data.notes.length, 1);
-  assert.ok(r.skipped >= 5); // 4 битых дела + 1 заметка
+  assert.ok(r.skipped >= 6); // 5 битых записей + 1 дубль
 });
 
 test('чужие файлы: не JSON, чужой формат и версия из будущего отклоняются', () => {

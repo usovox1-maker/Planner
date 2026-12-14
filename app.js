@@ -4,6 +4,7 @@ import { createBirthdays } from './birthdays.js';
 import { createRecipes } from './recipes.js';
 import { createMovies } from './movies.js';
 import { importRecipe, importMovie, importErrorText } from './importer.js';
+import { exportMedia, importMedia } from './media.js';
 import {
   todayKey, fromKey, addDays, shiftPeriod, weekDays, monthGrid, sameMonth,
   formatLong, formatDayTitle, formatWeekTitle, formatMonthTitle, relativeLabel, plural,
@@ -195,16 +196,19 @@ function openDialog(dlg) {
 }
 
 /** Подтверждение. Возвращает Promise<boolean> */
-function confirmAction({ title, text, ok = 'Удалить', safe = false }) {
+function confirmAction({ title, text, ok = 'Удалить', safe = false, extra = null }) {
   const dlg = $('#dlgConfirm');
   $('#dlgConfirmTitle').textContent = title;
   $('#dlgConfirmText').textContent = text;
   $('#dlgConfirmOk').textContent = ok;
   $('#dlgConfirmOk').className = 'btn ' + (safe ? 'btn-primary' : 'btn-danger');
+  const extraBtn = $('#dlgConfirmExtra');
+  if (extra) { extraBtn.textContent = extra.text; extraBtn.value = extra.value; extraBtn.hidden = false; }
+  else extraBtn.hidden = true;
   openDialog(dlg);
   $('#dlgConfirmCancel').focus();
   return new Promise((resolve) => {
-    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok' ? true : dlg.returnValue === 'cancel' || dlg.returnValue === '' ? false : dlg.returnValue), { once: true });
   });
 }
 
@@ -2324,7 +2328,11 @@ function markBackupDone() {
 async function saveBackup() {
   await flushSave();
   const withCycle = data.cycle.length > 0 && cycle.isUnlocked() && $('#backupWithCycle').checked;
-  const json = JSON.stringify(makeBackup(data, new Date(), { withCycle, cycleSettings: cycle.getSettings() }), null, 1);
+  const mediaIds = new Set();
+  for (const r of data.recipes) if (r.photoMediaId) mediaIds.add(r.photoMediaId);
+  for (const m of data.movies) if (m.posterMediaId) mediaIds.add(m.posterMediaId);
+  const media = mediaIds.size ? await exportMedia([...mediaIds]) : [];
+  const json = JSON.stringify(makeBackup(data, new Date(), { withCycle, cycleSettings: cycle.getSettings(), media, appVersion: APP_VERSION }), null, 1);
   const name = backupFileName();
   // Некоторые браузеры не дают делиться .json — тогда пробуем как текстовый файл
   const candidates = [
@@ -2363,6 +2371,9 @@ function countsText(d) {
   n(d.notes, ['заметка', 'заметки', 'заметок']);
   if (d.noteFolders) n(d.noteFolders, ['папка заметок', 'папки заметок', 'папок заметок']);
   if (d.birthdays) n(d.birthdays, ['день рождения', 'дня рождения', 'дней рождения']);
+  if (d.recipes) n(d.recipes, ['рецепт', 'рецепта', 'рецептов']);
+  if (d.movies) n(d.movies, ['фильм', 'фильма', 'фильмов']);
+  if (d.movieGenres) n(d.movieGenres, ['свой жанр', 'своих жанра', 'своих жанров']);
   if (d.cycle) n(d.cycle, ['запись раздела «Цикл»', 'записи раздела «Цикл»', 'записей раздела «Цикл»']);
   return parts.length ? parts.join(', ') : 'записей нет';
 }
@@ -2374,28 +2385,56 @@ async function restoreBackupFile(file) {
   const r = parseBackup(text);
   if (r.error) { backupMsg(r.error); return; }
   const when = r.exportedAt && !Number.isNaN(Date.parse(r.exportedAt)) ? ` от ${formatLong(todayKey(new Date(r.exportedAt)))}` : '';
+  const doRestore = async () => {
+    await flushSave();
+    const before = {};
+    for (const s of BACKUP_STORES) before[s] = deepCopy(data[s]);
+    if (r.data.cycle) { before.cycle = deepCopy(data.cycle); before.cycleSettings = cycle.getSettings(); }
+    if (r.data.birthdays) before.birthdays = deepCopy(data.birthdays);
+    if (r.data.noteFolders) before.noteFolders = deepCopy(data.noteFolders);
+    if (r.data.recipes) before.recipes = deepCopy(data.recipes);
+    if (r.data.movies) before.movies = deepCopy(data.movies);
+    if (r.data.movieGenres) before.movieGenres = deepCopy(data.movieGenres);
+    try {
+      await applyAll(r.data);
+      if (r.media?.length) {
+        const m = await importMedia(r.media);
+        if (m.bad) backupMsg(`Восстановлено с предупреждением: ${m.bad} ${plural(m.bad, ['фотография', 'фотографии', 'фотографий'])} в файле повреждена и не восстановлена.`);
+        recipes.render();
+        movies.render();
+      }
+      afterTasksChange();
+      birthdays.check();
+      $('#dlgBackup').close();
+      toast('Записи восстановлены', () => applyAll(before));
+    } catch {
+      backupMsg('Не удалось восстановить записи. Текущие записи не изменены.');
+    }
+  };
   const ok = await confirmAction({
     title: 'Восстановить из копии?',
-    text: `Текущие записи будут заменены записями из копии${when}.\nСейчас: ${countsText({ ...data, cycle: r.data.cycle ? data.cycle : null, birthdays: r.data.birthdays ? data.birthdays : null, noteFolders: r.data.noteFolders ? data.noteFolders : null })}.\nВ копии: ${countsText(r.data)}.`
+    text: `Текущие записи будут заменены записями из копии${when}.\nСейчас: ${countsText({ ...data, cycle: r.data.cycle ? data.cycle : null, birthdays: r.data.birthdays ? data.birthdays : null, noteFolders: r.data.noteFolders ? data.noteFolders : null, recipes: r.data.recipes ? data.recipes : null, movies: r.data.movies ? data.movies : null, movieGenres: r.data.movieGenres ? data.movieGenres : null })}.\nВ копии: ${countsText(r.data)}.`
+      + (r.media?.length ? `\nФотографий и постеров: ${r.media.length}.` : '')
       + (r.data.cycle ? '' : '\nДанных цикла в копии нет — текущие данные цикла останутся.')
       + (r.data.birthdays ? '' : '\nДней рождения в копии нет — текущие записи останутся.')
       + (r.skipped ? `\nПовреждённых записей в файле: ${r.skipped} — они будут пропущены.` : ''),
     ok: 'Заменить записи',
+    extra: { value: 'backup', text: 'Сначала сохранить копию текущих' },
   });
-  if (!ok) return;
-  await flushSave();
-  const before = {};
-  for (const s of BACKUP_STORES) before[s] = deepCopy(data[s]);
-  if (r.data.cycle) { before.cycle = deepCopy(data.cycle); before.cycleSettings = cycle.getSettings(); }
-  if (r.data.birthdays) before.birthdays = deepCopy(data.birthdays);
-  if (r.data.noteFolders) before.noteFolders = deepCopy(data.noteFolders);
-  try {
-    await applyAll(r.data);
-    $('#dlgBackup').close();
-    toast('Записи восстановлены', () => applyAll(before));
-  } catch {
-    backupMsg('Не удалось восстановить записи. Текущие записи не изменены.');
+  if (ok === 'backup') {
+    // Аварийная копия текущих записей перед заменой
+    await saveBackup();
+    const again = await confirmAction({
+      title: 'Копия сохранена. Заменить записи?',
+      text: 'Теперь текущие записи будут заменены записями из выбранного файла.',
+      ok: 'Заменить записи',
+    });
+    if (again !== true) return;
+    await doRestore();
+    return;
   }
+  if (ok !== true) return;
+  await doRestore();
 }
 
 /** Заменить все записи (восстановление и его отмена) */
@@ -2406,6 +2445,9 @@ async function applyAll(next) {
   if (next.cycle) stores.cycle = next.cycle;
   if (next.birthdays) stores.birthdays = next.birthdays;
   if (next.noteFolders) stores.noteFolders = next.noteFolders;
+  if (next.recipes) stores.recipes = next.recipes;
+  if (next.movies) stores.movies = next.movies;
+  if (next.movieGenres) stores.movieGenres = next.movieGenres;
   // Замена из копии — это новые правки: отметки времени и удаления, чтобы облако и другие устройства их приняли
   const now = Date.now();
   for (const s of Object.keys(stores)) {
@@ -2421,6 +2463,8 @@ async function applyAll(next) {
   seqCounter = 0;
   renderAll();
   renderEditor();
+  if (next.recipes) recipes.render();
+  if (next.movies) movies.render();
 }
 
 function setupBackup() {

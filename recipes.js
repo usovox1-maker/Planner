@@ -136,9 +136,9 @@ export function createRecipes(ctx) {
     $('#recipeDlgTitle').textContent = r ? 'Изменить рецепт' : 'Новый рецепт';
     $('#recipeImportNote').hidden = !draft;
     $('#recipeTitle').value = r ? r.title : (draft?.title || '');
-    const ing = r ? r.ingredients : draft ? draft.ingredients : [];
+    const ing = r ? r.ingredients : (draft?.ingredients || []);
     $('#recipeIngredients').value = ing.map((i) => (i.originalAmount ? `${i.name} — ${i.originalAmount}` : i.name)).join('\n');
-    $('#recipeSteps').value = (r ? r.steps : draft ? draft.steps : []).join('\n');
+    $('#recipeSteps').value = (r ? r.steps : draft?.steps || []).join('\n');
     $('#recipeSource').value = r ? r.sourceUrl || '' : (draft?.sourceUrl || '');
     $('#recipeError').hidden = true;
     const box = $('#recipeGroupsBox');

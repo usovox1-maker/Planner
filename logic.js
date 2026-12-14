@@ -445,23 +445,32 @@ export function planTaskMove(pairs, tasks, now = new Date(), makeCopy = (t, targ
 /* ===== Резервная копия ===== */
 
 export const BACKUP_FORMAT = 'planner-backup';
+export const BACKUP_VERSION = 2;
 export const BACKUP_STORES = ['tasks', 'purchases', 'notes', 'vacations'];
 
 /**
- * Копия всех записей. withCycle — включить данные цикла (сами отметки и настройки раздела;
- * код раздела в копию не попадает никогда).
+ * Копия всех записей (формат v2): дела, покупки (со снимками источников ингредиентов),
+ * заметки и папки, дни рождения, отпуска, рецепты, фильмы, пользовательские жанры,
+ * медиа (Base64 + контрольные суммы). withCycle — включить данные цикла
+ * (сами отметки и настройки раздела; код раздела в копию не попадает никогда).
  */
-export function makeBackup(data, now = new Date(), { withCycle = false, cycleSettings = null, deleted = null, device = '' } = {}) {
-  const out = { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), data: {} };
+export function makeBackup(data, now = new Date(), { withCycle = false, cycleSettings = null, deleted = null, device = '', media = null, appVersion = '' } = {}) {
+  const out = { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now.toISOString(), data: {} };
+  if (appVersion) out.appVersion = appVersion;
+  out.includeCycle = withCycle === true;
   if (deleted) out.deleted = withCycle ? deleted : deleted.filter((t) => t.s !== 'cycle');
   if (device) out.device = device;
   for (const s of BACKUP_STORES) out.data[s] = Array.isArray(data[s]) ? data[s] : [];
   out.data.birthdays = Array.isArray(data.birthdays) ? data.birthdays : [];
   out.data.noteFolders = Array.isArray(data.noteFolders) ? data.noteFolders : [];
+  out.data.recipes = Array.isArray(data.recipes) ? data.recipes : [];
+  out.data.movies = Array.isArray(data.movies) ? data.movies : [];
+  out.data.movieGenres = Array.isArray(data.movieGenres) ? data.movieGenres : [];
   if (withCycle) {
     out.data.cycle = Array.isArray(data.cycle) ? data.cycle : [];
     out.data.cycleSettings = normalizeCycleSettings(cycleSettings || {});
   }
+  if (Array.isArray(media)) out.media = media;
   return out;
 }
 
@@ -471,11 +480,29 @@ const VALIDATORS = {
   purchases: (p) => isStr(p.title) && fromKey(p.date) !== null,
   notes: (n) => isStr(n.text),
   vacations: (v) => fromKey(v.start) !== null && fromKey(v.end) !== null && v.start <= v.end,
+  recipes: (r) => isStr(r.title) && Array.isArray(r.ingredients) && Array.isArray(r.steps),
+  movies: (m) => isStr(m.title) && (m.status === 'want' || m.status === 'watched'),
+  movieGenres: (g) => isStr(g.name),
 };
 
+/** День рождения из копии образца { date: 'YYYY-MM-DD' } → формат эталона { day, month, year } */
+function normalizeBirthdayAny(r) {
+  if (validBirthdayRecord(r)) return normalizeBirthday(r);
+  if (r && isStr(r.id) && r.id && isStr(r.date) && fromKey(r.date) !== null) {
+    const d = fromKey(r.date);
+    return {
+      id: r.id, name: normalizeTitle(String(r.name || 'Без имени')) || 'Без имени',
+      day: d.getDate(), month: d.getMonth() + 1, year: d.getFullYear(),
+      note: isStr(r.note) ? r.note.trim() : '', remind: r.remind === true, createdAt: Number(r.createdAt) || 0,
+      ...(Number(r._mt) > 0 ? { _mt: Number(r._mt) } : {}),
+    };
+  }
+  return null;
+}
+
 /**
- * Разбор файла копии. Возвращает { data, skipped, exportedAt } или { error }.
- * Повреждённые записи пропускаются, остальные восстанавливаются.
+ * Разбор файла копии (v1 и v2). Возвращает { data, deleted, device, skipped, skippedMedia, media, exportedAt, version } или { error }.
+ * Повреждённые записи и дубли по id пропускаются со счётчиком, остальные восстанавливаются.
  */
 export function parseBackup(text) {
   let obj;
@@ -483,23 +510,27 @@ export function parseBackup(text) {
   if (!obj || obj.format !== BACKUP_FORMAT || !obj.data || typeof obj.data !== 'object') {
     return { error: 'Это не файл резервной копии планировщика.' };
   }
-  if (Number(obj.version) > 1) return { error: 'Копия сделана более новой версией приложения. Обновите приложение и попробуйте снова.' };
+  if (Number(obj.version) > BACKUP_VERSION) return { error: 'Копия сделана более новой версией приложения. Обновите приложение и попробуйте снова.' };
   const data = {};
   let skipped = 0;
   for (const s of BACKUP_STORES) {
     const arr = Array.isArray(obj.data[s]) ? obj.data[s] : [];
+    const seen = new Set();
     data[s] = arr.filter((r) => {
-      const ok = r && typeof r === 'object' && isStr(r.id) && r.id && VALIDATORS[s](r);
-      if (!ok) skipped++;
-      return ok;
+      const ok = r && typeof r === 'object' && isStr(r.id) && r.id && VALIDATORS[s](r) && !seen.has(r.id);
+      if (!ok) { skipped++; return false; }
+      seen.add(r.id);
+      return true;
     });
   }
   // Данные цикла — только если они есть в файле; иначе текущие данные цикла не трогаются
   if (Array.isArray(obj.data.cycle)) {
+    const seen = new Set();
     data.cycle = obj.data.cycle.filter((r) => {
-      const ok = r && typeof r === 'object' && isStr(r.date) && fromKey(r.date) !== null && r.id === r.date;
-      if (!ok) skipped++;
-      return ok;
+      const ok = r && typeof r === 'object' && isStr(r.date) && fromKey(r.date) !== null && r.id === r.date && !seen.has(r.date);
+      if (!ok) { skipped++; return false; }
+      seen.add(r.date);
+      return true;
     }).map((r) => ({
       ...(Number(r._mt) > 0 ? { _mt: Number(r._mt) } : {}),
       id: r.date, date: r.date, period: r.period === true,
@@ -512,25 +543,51 @@ export function parseBackup(text) {
   }
   // Дни рождения — только если они есть в файле (в старых копиях их нет — текущие не трогаются)
   if (Array.isArray(obj.data.birthdays)) {
-    data.birthdays = obj.data.birthdays.filter((r) => {
-      const ok = validBirthdayRecord(r);
-      if (!ok) skipped++;
-      return ok;
-    }).map(normalizeBirthday);
+    const seen = new Set();
+    const list = [];
+    for (const r of obj.data.birthdays) {
+      const n = normalizeBirthdayAny(r);
+      if (!n || seen.has(n.id)) { skipped++; continue; }
+      seen.add(n.id);
+      list.push(n);
+    }
+    data.birthdays = list;
   }
   // Папки заметок — только если они есть в файле
   if (Array.isArray(obj.data.noteFolders)) {
+    const seen = new Set();
     data.noteFolders = obj.data.noteFolders.filter((r) => {
-      const ok = r && typeof r === 'object' && isStr(r.id) && r.id && isStr(r.name) && normalizeTitle(r.name) !== '';
-      if (!ok) skipped++;
-      return ok;
+      const ok = r && typeof r === 'object' && isStr(r.id) && r.id && isStr(r.name) && normalizeTitle(r.name) !== '' && !seen.has(r.id);
+      if (!ok) { skipped++; return false; }
+      seen.add(r.id);
+      return true;
     }).map((r) => ({ id: r.id, name: normalizeTitle(r.name), order: Number(r.order) || 0, createdAt: Number(r.createdAt) || 0, ...(Number(r._mt) > 0 ? { _mt: Number(r._mt) } : {}) }));
+  }
+  // Рецепты, фильмы, жанры (v2 и копии эталона с особо размеченными заметками — отдельные хранилища)
+  for (const s of ['recipes', 'movies', 'movieGenres']) {
+    if (!Array.isArray(obj.data[s])) continue;
+    const seen = new Set();
+    data[s] = obj.data[s].filter((r) => {
+      const ok = r && typeof r === 'object' && isStr(r.id) && r.id && VALIDATORS[s](r) && !seen.has(r.id);
+      if (!ok) { skipped++; return false; }
+      seen.add(r.id);
+      return true;
+    });
   }
   // Журнал удалений (для синхронизации)
   const deleted = Array.isArray(obj.deleted)
     ? obj.deleted.filter((t) => t && isStr(t.s) && isStr(t.id) && Number(t.at) > 0).map((t) => ({ s: t.s, id: t.id, at: Number(t.at) }))
     : [];
-  return { data, deleted, device: isStr(obj.device) ? obj.device : '', skipped, exportedAt: isStr(obj.exportedAt) ? obj.exportedAt : null };
+  // Медиа (v2): метаданные + Base64; битые записи считаются
+  const media = [];
+  let skippedMedia = 0;
+  if (Array.isArray(obj.media)) {
+    for (const m of obj.media) {
+      if (m && typeof m === 'object' && isStr(m.id) && isStr(m.b64) && m.b64.length > 0) media.push(m);
+      else skippedMedia++;
+    }
+  }
+  return { data, deleted, device: isStr(obj.device) ? obj.device : '', skipped, media, skippedMedia, exportedAt: isStr(obj.exportedAt) ? obj.exportedAt : null };
 }
 
 /** Нужно ли напомнить о резервной копии: есть записи и копии не было 30 дней */

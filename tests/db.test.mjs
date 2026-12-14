@@ -112,3 +112,21 @@ test('запись и чтение новых хранилищ работают 
   assert.equal((await db.getAll('recipes'))[0].photoMediaId, 'm1');
   assert.equal((await db.getAll('media'))[0].mime, 'image/webp');
 });
+
+test('медиа: экспорт/импорт с контрольной суммой; битая сумма отклоняется', async () => {
+  await freshDb();
+  assert.equal(await db.init(), true);
+  const media = await import(`../media.js?case=${Date.now()}`);
+  // Сохраняем «фото» напрямую
+  await db.put('media', { id: 'ph1', blob: new Blob(['abc'], { type: 'text/plain' }), mime: 'image/jpeg', size: 3, width: 1, height: 1, checksum: '', createdAt: 1 });
+  const [rec] = await media.exportMedia(['ph1']);
+  assert.equal(rec.b64, 'YWJj');
+  // Импорт с правильной суммой — восстанавливается
+  const good = await media.importMedia([{ id: 'ph2', mime: 'image/jpeg', b64: 'AQID', checksum: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81', size: 3 }]);
+  assert.deepEqual(good, { ok: 1, bad: 0 });
+  assert.equal((await db.get('media', 'ph2')).id, 'ph2');
+  // Импорт с битой суммой — отклоняется
+  const bad = await media.importMedia([{ id: 'ph3', mime: 'image/jpeg', b64: 'AQID', checksum: '0000' }]);
+  assert.deepEqual(bad, { ok: 0, bad: 1 });
+  assert.equal(await db.get('media', 'ph3'), undefined);
+});
