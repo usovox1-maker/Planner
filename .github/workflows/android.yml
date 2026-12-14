@@ -28,7 +28,7 @@ jobs:
           java-version: 21
 
       - name: Проверка логики
-        run: node --test tests/
+        run: node --test tests/logic.test.mjs tests/db.test.mjs
 
       # Без запуска установочных скриптов пакетов. Точные версии всех пакетов
       # фиксируются в package-lock.json: при первой сборке он создаётся и сохраняется в репозиторий,
