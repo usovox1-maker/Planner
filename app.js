@@ -5,6 +5,7 @@ import { createRecipes } from './recipes.js';
 import { createMovies } from './movies.js';
 import { importRecipe, importMovie, importErrorText } from './importer.js';
 import { exportMedia, importMedia } from './media.js';
+import { createNative } from './native.js';
 import {
   todayKey, fromKey, addDays, shiftPeriod, weekDays, monthGrid, sameMonth,
   formatLong, formatDayTitle, formatWeekTitle, formatMonthTitle, relativeLabel, plural,
@@ -1080,6 +1081,7 @@ function renderTasks() {
 function afterTasksChange() {
   renderTasks();
   renderPlanIndicators();
+  native.reschedule();
 }
 
 function fillTimeSelect(sel, value) {
@@ -2269,6 +2271,44 @@ async function addRecipeIngredients(recipes, date) {
     else movies.openFormWithDraft(draft);
   });
 
+/* ================= Напоминания (Меню → Напоминания) ================= */
+
+async function renderNotifStatus() {
+  const box = $('#notifStatus');
+  if (!native.available) {
+    box.replaceChildren(icon('bell'), el('div', {},
+      el('b', { text: 'Версия для браузера' }),
+      el('p', { text: 'Напоминания приходят, пока приложение открыто. Для напоминаний при закрытом приложении установите Android-приложение.' })));
+    $('#notifAsk').hidden = true;
+    $('#btnNotifTest').hidden = true;
+    return;
+  }
+  const st = await native.status();
+  const info = await native.pendingInfo();
+  box.replaceChildren(icon('bell'), el('div', {},
+    el('b', { text: st.notifications ? 'Уведомления разрешены' : 'Уведомления не разрешены' }),
+    el('p', { text: st.exact ? 'Точные напоминания работают.' : 'Разрешите «Будильники и напоминания», иначе напоминание может прийти позже.' }),
+    info && info.next
+      ? el('p', { text: `Ближайшее: ${info.next.body} — ${info.next.at.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}` })
+      : el('p', { text: 'Напоминаний пока нет. Добавьте дело со временем и отметку «Напомнить» или день рождения.' })));
+  $('#notifAsk').hidden = st.notifications && st.exact;
+  $('#btnNotifTest').hidden = !st.notifications;
+}
+
+function setupNotifications() {
+  $('#menuNotifications').addEventListener('click', () => { $('#dlgMenu').close(); openDialog($('#dlgNotifications')); renderNotifStatus(); });
+  $('#btnNotifAllow').addEventListener('click', async () => { await native.requestPermission(); renderNotifStatus(); });
+  $('#btnNotifExact').addEventListener('click', async () => { await native.openExactSettings(); renderNotifStatus(); });
+  $('#btnNotifTest').addEventListener('click', async () => {
+    try {
+      await native.testReminder();
+      toast('Проверочное уведомление придёт через минуту');
+    } catch {
+      toast('Не удалось поставить уведомление');
+    }
+  });
+}
+
 /* ================= Резервная копия ================= */
 
 
@@ -2695,7 +2735,7 @@ const birthdays = createBirthdays({
   db, data, el, icon, openDialog, confirmAction, toast, $, uid: db.uid,
   readFired: () => readFired(), saveFired: (o) => saveFired(o),
   playChime: () => playChime(), notify: notifyNeutral,
-  onChange: () => { renderPlan(); updateBackupBanner(); },
+  onChange: () => { renderPlan(); updateBackupBanner(); native.reschedule(); },
 });
 
 const recipes = createRecipes({
@@ -2710,6 +2750,9 @@ const movies = createMovies({
   openImport: (mode) => openImport(mode),
   onChange: () => updateBackupBanner(),
 });
+
+// Android-возможности (на сайте ничего не делают)
+const native = createNative({ getTasks: () => data.tasks, getBirthdays: () => data.birthdays, now: () => new Date() });
 
 async function main() {
   restoreUi();
@@ -2745,6 +2788,12 @@ async function main() {
   setupInstall();
   setupReminders();
   setupBackup();
+  setupNotifications();
+  if (native.available) {
+    native.onResume(() => native.reschedule());
+    native.onOpen((date) => openDay(date));
+    native.reschedule();
+  }
   setupTheme();
   cycle.bind((s) => setSection(s));
   birthdays.bind();

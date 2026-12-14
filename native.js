@@ -27,7 +27,7 @@ export function createNative(ctx) {
     try {
       await LN.createChannel({
         id: CHANNEL, name: 'Напоминания', description: 'Дела и дни рождения',
-        importance: 5, visibility: 0, vibration: true, lights: true, lightColor: '#FF8C1A',
+        importance: 5, visibility: 0, vibration: true, lights: true, lightColor: '#0B4F4A',
       });
       channelOk = true;
     } catch (e) { console.warn('channel', e); }

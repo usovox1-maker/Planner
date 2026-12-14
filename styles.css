@@ -1127,3 +1127,13 @@ button.slot-time:focus-visible { outline: 3px solid var(--focus, var(--accent));
   .movie-full { grid-template-columns: 1fr; }
   .movie-poster-full { max-height: 220px; width: 100%; object-fit: cover; }
 }
+
+/* Напоминания: статус-панель в Меню */
+.status-panel { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.8rem; background: var(--accent-soft, #d7e8e4); border-radius: var(--radius-sm); margin-bottom: 0.8rem; }
+.status-panel .ic { color: var(--accent); flex: none; }
+.status-panel b { display: block; }
+.status-panel p { margin: 0.15rem 0 0; color: var(--ink-2); }
+.settings-help h3 { margin: 1rem 0 0.4rem; font-size: 1rem; }
+.settings-help ol { margin: 0; padding-left: 1.3rem; }
+.settings-help li { margin: 0.3rem 0; line-height: 1.4; }
+.dialog-actions:has(> [hidden]:only-child) { display: none; }

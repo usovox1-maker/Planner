@@ -648,6 +648,7 @@
       <div class="menu-list">
         <button type="button" class="menu-item" id="menuBirthdays"><svg class="ic" aria-hidden="true"><use href="#i-cake"/></svg><span>Дни рождения</span></button>
         <button type="button" class="menu-item" id="menuText"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span>Размер текста</span></button>
+        <button type="button" class="menu-item" id="menuNotifications"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg><span>Напоминания</span></button>
         <button type="button" class="menu-item" id="menuTheme"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span>Тема: светлая или тёмная</span></button>
         <button type="button" class="menu-item" id="menuInstall"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span>Установить приложение</span></button>
         <button type="button" class="menu-item" id="menuBackup"><svg class="ic" aria-hidden="true"><use href="#i-backup"/></svg><span>Резервная копия</span></button>
@@ -1090,6 +1091,37 @@
         <button type="button" class="btn btn-outline" id="importManual">Заполнить вручную</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="dialog" id="dlgNotifications" aria-labelledby="notifDlgTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="notifDlgTitle" class="dialog-title">Напоминания</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="status-panel" id="notifStatus"></div>
+      <div id="notifAsk" hidden>
+        <p class="dialog-text">Чтобы напоминания приходили, даже когда приложение закрыто, разрешите уведомления и точные будильники.</p>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-primary" id="btnNotifAllow">Разрешить уведомления</button>
+          <button type="button" class="btn btn-outline" id="btnNotifExact">Точные будильники и напоминания</button>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" id="btnNotifTest">Проверить: уведомление через 1 минуту</button>
+      </div>
+      <div class="settings-help">
+        <h3>Если напоминания не приходят (Samsung)</h3>
+        <ol>
+          <li>Настройки → Приложения → Планировщик → Уведомления — разрешите.</li>
+          <li>Там же разрешите «Будильники и напоминания».</li>
+          <li>Настройки → Батарея → Фоновые ограничения → Планировщик — «Неограниченно».</li>
+          <li>Разрешите показ уведомлений на экране блокировки.</li>
+        </ol>
+        <p class="dialog-note">Если остановить приложение кнопкой «Остановить» в настройках Android, напоминания отключатся до следующего запуска приложения — так устроен Android, мы не можем это обойти.</p>
+        <p class="dialog-note">В версии для браузера напоминания приходят, только пока приложение открыто.</p>
+      </div>
+    </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

@@ -11,6 +11,7 @@ import {
   parseAmount, formatAmount, mergeRecipeIngredients, normalizeProductName, recipeShareText,
   MOVIE_BASE_GENRES, filterMovies, sortMovies, allMovieGenres, movieError, genreNameError,
   validateImportUrl, jsonLdBlocks, recipeFromJsonLd, movieFromJsonLd, openGraphTags, movieFromOpenGraph, sanitizeText,
+  notificationId, upcomingReminders,
 } from '../logic.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -422,4 +423,39 @@ test('импорт: санитизация текста — без тегов и
   assert.equal(sanitizeText('<b>Привет</b> <script>alert(1)</script>мир'), 'Привет мир');
   assert.equal(sanitizeText('javascript:alert(1)'), 'alert(1)');
   assert.equal(sanitizeText('  много   пробелов '), 'много пробелов');
+});
+
+test('напоминания: дело со временем — за 15 минут, повторы, выполненные не напоминаются', () => {
+  const now = new Date(2026, 11, 13, 8, 0); // воскресенье 13.12.2026, 08:00
+  const tasks = [
+    { id: 't1', date: '2026-12-13', title: 'Лекарство', time: '09:00', remind: true },
+    { id: 't2', date: '2026-12-13', title: 'Без напоминания', time: '10:00' },
+    { id: 't3', date: '2026-12-01', title: 'Каждый день', time: '08:30', remind: true, repeat: { kind: 'daily' } },
+    { id: 't4', date: '2026-12-13', title: 'Сделанное', time: '11:00', remind: true, done: true },
+  ];
+  const list = upcomingReminders(tasks, [], now, { days: 2 });
+  assert.deepEqual(list.map((r) => r.body), ['08:30 — Каждый день', '09:00 — Лекарство', '08:30 — Каждый день', '08:30 — Каждый день']);
+  assert.equal(Math.round((list[1].at - now) / 60000), 45); // 09:00 - 15 мин - 08:00
+});
+
+test('напоминания: ДР — накануне и в день в 9:00; без галочки не напоминается', () => {
+  const now = new Date(2026, 11, 13, 8, 0);
+  const bds = [
+    { id: 'b1', name: 'Анна', day: 14, month: 12, remind: true },
+    { id: 'b2', name: 'Борис', day: 15, month: 12 },
+  ];
+  const list = upcomingReminders([], bds, now, { days: 3 });
+  assert.equal(list.length, 2);
+  assert.equal(list[0].title, 'Завтра день рождения');
+  assert.equal(list[1].title, 'День рождения сегодня');
+  assert.equal(list[0].at.getHours(), 9);
+});
+
+test('напоминания: устойчивые id без дублей и без коллизий в наборе', () => {
+  const now = new Date(2026, 11, 13, 8, 0);
+  const a = upcomingReminders([{ id: 't1', date: '2026-12-13', title: 'А', time: '09:00', remind: true }], [], now);
+  const b = upcomingReminders([{ id: 't1', date: '2026-12-13', title: 'А', time: '09:00', remind: true }], [], now);
+  assert.equal(a[0].id, b[0].id); // стабильный id — пересчёт не плодит дубли
+  const many = upcomingReminders([{ id: 't1', date: '2026-12-01', title: 'А', time: '09:00', remind: true, repeat: { kind: 'daily' } }], [], now, { days: 21 });
+  assert.equal(new Set(many.map((r) => r.id)).size, many.length);
 });

@@ -1429,3 +1429,52 @@ export function sanitizeText(s) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/* ================= Системные напоминания (Android) ================= */
+
+/** Устойчивый числовой id уведомления из строкового ключа (31 бит, > 0) */
+export function notificationId(key) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 1) || 1;
+}
+
+/**
+ * Ближайшие напоминания для системных уведомлений Android на days дней вперёд.
+ * Дело со временем и галочкой «Напомнить» — за REMIND_BEFORE_MIN минут.
+ * День рождения — накануне в 9:00 и в день в 9:00 (локальное время устройства).
+ * Возвращает [{ id, key, at: Date, title, body, date }] по времени, не больше max.
+ */
+export function upcomingReminders(tasks, birthdays, now, { days = 21, max = 120 } = {}) {
+  const out = [];
+  const today = toKey(now);
+  const atTime = (iso, minutes) => { const d = fromKey(iso); d.setHours(0, minutes, 0, 0); return d; };
+  for (let i = 0; i <= days; i++) {
+    const iso = addDays(today, i);
+    for (const t of tasks) {
+      if (!t.remind || !t.time || !occursOn(t, iso) || isDoneOn(t, iso)) continue;
+      const start = timeToMin(t.time);
+      if (start === null) continue;
+      const at = new Date(atTime(iso, start).getTime() - REMIND_BEFORE_MIN * 60000);
+      if (at <= now) continue;
+      const key = `task:${t.id}@${iso}`;
+      out.push({ id: notificationId(key), key, at, title: 'Скоро начало', body: `${t.time} — ${t.title}`, date: iso });
+    }
+    for (const b of birthdays) {
+      if (!b.remind) continue;
+      if (birthdayOn(b, iso)) {
+        for (const [kind, when] of [['eve', addDays(iso, -1)], ['today', iso]]) {
+          const at = atTime(when, BIRTHDAY_REMIND_MIN);
+          if (at <= now) continue;
+          const key = `bd:${b.id}:${kind}@${when}`;
+          out.push({
+            id: notificationId(key), key, at,
+            title: kind === 'today' ? 'День рождения сегодня' : 'Завтра день рождения',
+            body: b.name, date: iso,
+          });
+        }
+      }
+    }
+  }
+  return out.sort((a, b) => a.at - b.at).slice(0, max);
+}
