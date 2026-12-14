@@ -27,12 +27,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Проверка логики
-        run: node --test tests/logic.test.mjs tests/db.test.mjs
-
       # Без запуска установочных скриптов пакетов. Точные версии всех пакетов
       # фиксируются в package-lock.json: при первой сборке он создаётся и сохраняется в репозиторий,
       # дальше ставится строго то же самое (npm ci).
+      - name: Проверка логики
+        run: node --test tests/logic.test.mjs tests/db.test.mjs
+
       - name: Установка Capacitor
         id: deps
         run: |
