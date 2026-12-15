@@ -49,7 +49,7 @@ fun GlobalSearch(tasks: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes:
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = close) { Text("Назад") }
         Text("Поиск", style = MaterialTheme.typography.headlineLarge)
-        OutlinedTextField(query,{query=it}, label={Text("Поиск по приложению")}, modifier=Modifier.fillMaxWidth(), singleLine=true)
+        OutlinedTextField(query,{query=it}, trailingIcon = { VoiceInput { spoken -> query = if (query.isBlank()) spoken else query + " " + spoken } }, label={Text("Поиск по приложению")}, modifier=Modifier.fillMaxWidth(), singleLine=true)
         Box {
             TextButton(onClick={expanded=true}) { Text("Раздел: "+section) }
             DropdownMenu(expanded,{expanded=false}) {

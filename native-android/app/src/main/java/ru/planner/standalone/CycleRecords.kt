@@ -109,8 +109,8 @@ fun CycleRecords(modifier: Modifier = Modifier) {
         items(listOf("Нет", "Слабая", "Средняя", "Обильная")) { value ->
             FilterChip(bleeding == value, { bleeding = value }, enabled = ready && !busy, label = { Text(value) })
         }
-        item { OutlinedTextField(symptoms, { symptoms = it }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
-        item { OutlinedTextField(note, { note = it }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
+        item { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { VoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
+        item { OutlinedTextField(note, { note = it }, trailingIcon = { VoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
         item {
             Button(enabled = ready && !busy, onClick = {
                 val entry = CycleEntry(date.toString(), bleeding, symptoms, note)

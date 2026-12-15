@@ -225,6 +225,19 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 Text("Куплено: ${products.count { it.bought }} из ${products.size}")
                 LinearProgressIndicator(progress = { if (products.isEmpty()) 0f else products.count { it.bought }.toFloat() / products.size }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(title, { title = it }, label = { Text("Продукт") }, modifier = Modifier.fillMaxWidth())
+                var voicePreview by rememberSaveable { mutableStateOf("") }
+                var voiceOpen by rememberSaveable { mutableStateOf(false) }
+                VoiceInput { spoken -> voicePreview = spoken; voiceOpen = true }
+                if (voiceOpen) AlertDialog(onDismissRequest = { voiceOpen = false }, title = { Text("Проверить продукты") },
+                    text = { Column {
+                        Text("Разделяй продукты запятыми или новой строкой. Проверь количество.")
+                        OutlinedTextField(voicePreview, { voicePreview = it }, modifier = Modifier.fillMaxWidth())
+                        VoiceProducts.parse(voicePreview).forEach { Text(listOf(it.title,it.quantity,it.unit).filter { part -> part.isNotBlank() }.joinToString(" ")) }
+                    } }, confirmButton = { TextButton(enabled = selected.isNotBlank() && VoiceProducts.parse(voicePreview).isNotEmpty(), onClick = {
+                        val entries = VoiceProducts.parse(voicePreview)
+                        val listId = selected
+                        scope.launch { try { dao.addIngredients(listId, entries); voiceOpen = false; voicePreview = ""; error = false } catch (e: Exception) { error = true } }
+                    }) { Text("Добавить") } }, dismissButton = { TextButton(onClick = { voiceOpen = false }) { Text("Отмена") } })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(quantity, { quantity = it }, label = { Text("Количество") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(unit, { unit = it }, label = { Text("Единица") }, modifier = Modifier.weight(1f))

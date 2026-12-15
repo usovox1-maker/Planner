@@ -136,7 +136,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val editor: @Composable () -> Unit = {
         if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Карточка фильма", style = MaterialTheme.typography.titleLarge); MoviePoster(poster) }
-            item { OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }) }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
             items(statuses) { value -> FilterChip(status == value, {
@@ -144,7 +144,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 if (value == "Просмотрено" && watchedAt.isBlank()) watchedAt = LocalDate.now().toString()
             }, label = { Text(value) }) }
             item { Text(if (rating == 0) "Без оценки" else "Оценка: " + rating + "/10"); Slider(rating.toFloat(), { rating = it.toInt() }, valueRange = 0f..10f, steps = 9) }
-            item { OutlinedTextField(comment, { comment = it }, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка") }, modifier = Modifier.fillMaxWidth()) }
             item { if (watchedAt.isNotBlank()) Text("Дата просмотра: " + watchedAt) }
             item {

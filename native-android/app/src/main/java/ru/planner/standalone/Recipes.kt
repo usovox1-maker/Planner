@@ -205,10 +205,10 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото рецепта", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
                 OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Выбрать главное фото") }
             }
-            item { OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(ingredients, { ingredients = it }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(ingredients, { ingredients = it }, trailingIcon = { VoiceInput { spoken -> ingredients = if (ingredients.isBlank()) spoken else ingredients + " " + spoken } }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
             item { Text("Например: Мука; 500; г"); TextButton(enabled = !busy && Ingredients.parse(ingredients).isNotEmpty(), onClick = { target = ""; message = ""; transfer = true }) { Text("В список покупок") }; if (message.isNotBlank()) Text(message) }
-            item { OutlinedTextField(steps, { steps = it }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }
             item { FilterChip(groupId == null, { groupId = null }, label = { Text("Без группы") }) }

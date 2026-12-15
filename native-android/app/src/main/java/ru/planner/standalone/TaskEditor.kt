@@ -62,8 +62,8 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
     else AlertDialog(onDismissRequest = { if (!busy) onCancel() }, title = { Text(if (task == null) "Новая задача" else "Редактирование") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text("Название") })
-                OutlinedTextField(description, { description = it }, enabled = !busy, label = { Text("Описание") })
+                OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, enabled = !busy, label = { Text("Название") })
+                OutlinedTextField(description, { description = it }, trailingIcon = { VoiceInput { spoken -> description = if (description.isBlank()) spoken else description + " " + spoken } }, enabled = !busy, label = { Text("Описание") })
                 OutlinedTextField(date, { date = it }, enabled = !busy, label = { Text("Дата (ГГГГ-ММ-ДД)") })
                 OutlinedTextField(time, { time = it }, enabled = !busy, label = { Text("Время (ЧЧ:ММ, необязательно)") })
                 (0..3).forEach { value -> FilterChip(priority == value, { priority = value }, enabled = !busy, label = { Text(TaskPriorities.label(value)) }) }

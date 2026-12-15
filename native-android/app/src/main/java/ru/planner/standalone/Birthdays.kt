@@ -57,13 +57,13 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onClick = { if (editing) editing = false else back() }, enabled = !busy) { Text("Назад") }; Text("Дни рождения", style = MaterialTheme.typography.headlineLarge) }
         if (editing) {
-            item { OutlinedTextField(name, { name = it }, label = { Text("Имя") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(name, { name = it }, trailingIcon = { VoiceInput { spoken -> name = if (name.isBlank()) spoken else name + " " + spoken } }, label = { Text("Имя") }, modifier = Modifier.fillMaxWidth()) }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(day, { day = it.filter(Char::isDigit).take(2) }, label = { Text("День") }, modifier = Modifier.weight(1f))
                 OutlinedTextField(month, { month = it.filter(Char::isDigit).take(2) }, label = { Text("Месяц") }, modifier = Modifier.weight(1f))
             } }
             item { OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Год (необязательно)") }) }
-            item { OutlinedTextField(comment, { comment = it }, label = { Text("Комментарий") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Комментарий") }, modifier = Modifier.fillMaxWidth()) }
             item {
                 Button(enabled = !busy && name.isNotBlank(), onClick = {
                     val date = runCatching { LocalDate.of(if (year.isBlank()) 2000 else year.toInt(), month.toInt(), day.toInt()) }.getOrNull()

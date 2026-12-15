@@ -88,8 +88,8 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
     val editor: @Composable () -> Unit = {
         if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Редактор заметки", style = MaterialTheme.typography.titleLarge) }
-            item { OutlinedTextField(title, { title = it }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(body, { body = it }, label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(body, { body = it }, trailingIcon = { VoiceInput { spoken -> body = if (body.isBlank()) spoken else body + " " + spoken } }, label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             item { Text("Папка"); FilterChip(folderId == null, { folderId = null }, label = { Text("Без папки") }) }
             items(folders, key = { it.id }) { folder -> FilterChip(folderId == folder.id, { folderId = folder.id }, label = { Text(folder.title) }) }
             item {
