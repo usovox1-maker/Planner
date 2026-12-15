@@ -10,6 +10,9 @@ adb shell wm density 420
 mkdir -p screenshots
 status=0
 gradle --no-daemon :app:connectedDebugAndroidTest || status=$?
+# The instrumentation runner uninstalls the tested package after completing.
+# Reinstall the same debug APK before capturing the visual matrix.
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am force-stop ru.planner.standalone
 adb shell am start -n ru.planner.standalone/.MainActivity
 sleep 3
