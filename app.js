@@ -1950,6 +1950,14 @@ const isPhone = () => {
 const installedFlag = () => ls.get('planner.installed') === '1';
 
 function updateInstallUi() {
+  // Внутри Android-приложения подсказки установки в браузер не нужны совсем
+  if (native.available) {
+    $('#installBanner').hidden = true;
+    $('#btnInstallTop').hidden = true;
+    $('#menuInstall').hidden = true;
+    updateBackupBanner();
+    return;
+  }
   const banner = $('#installBanner');
   const show = isPhone() && !isStandalone() && !installedFlag() && ss.get('planner.installLater') !== '1';
   banner.hidden = !show;
