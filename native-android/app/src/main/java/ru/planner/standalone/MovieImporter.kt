@@ -35,5 +35,5 @@ object MovieImporter {
         val image = picture(movie.opt("image"))
         return ImportedMovie(title, Regex("""\b\d{4}\b""").find(movie.optString("datePublished"))?.value.orEmpty(), text(movie.opt("genre")), movie.optString("description"), if (image.isBlank()) "" else URL(URL(source), image).toString())
     }
-    fun fetch(url: String) = parse(RecipeImporter.download(url, 4 * 1024 * 1024).toString(Charsets.UTF_8), url)
+    fun fetch(url: String): ImportedMovie { val page = RecipeImporter.load(url, 8 * 1024 * 1024); return parse(RecipeImporter.html(page), page.finalUrl) }
 }

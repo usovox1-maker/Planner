@@ -1,6 +1,9 @@
 package ru.planner.standalone
 
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -111,189 +114,164 @@ interface ShoppingDao {
 fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}) {
     val lists by remember(dao) { dao.lists() }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable { mutableStateOf("") }
-    var productQuery by rememberSaveable { mutableStateOf("") }
+    val current = lists.firstOrNull { it.id == selected } ?: lists.firstOrNull()
+    val products by remember(current?.id) { dao.items(current?.id.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
+    val history by remember(dao) { dao.history() }.collectAsStateWithLifecycle(emptyList())
+    val frequent = remember(history) { history.groupBy { it.name }.values.sortedByDescending { it.size }.map { it.first() }.take(8) }
+    val allGroups by remember(dao) { dao.categories() }.collectAsStateWithLifecycle(emptyList())
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("shopping_display", android.content.Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    val activity = LocalActivity.current
+    var grouped by remember { mutableStateOf(prefs.getBoolean("grouped",true)) }
+    var order by remember { mutableStateOf(prefs.getString("order","[]").orEmpty()) }
+    val groups = remember(order,allGroups) { (runCatching { val a = org.json.JSONArray(order); (0 until a.length()).map { a.getString(it) } }.getOrDefault(emptyList()) + allGroups).distinct().filter { it in allGroups } }
+    var storeMode by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var historyQuery by rememberSaveable { mutableStateOf("") }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var listDialog by rememberSaveable { mutableStateOf(false) }
     var listTitle by rememberSaveable { mutableStateOf("") }
+    var repeatId by rememberSaveable { mutableStateOf("") }
+    var addAfterList by rememberSaveable { mutableStateOf(false) }
+    var productDialog by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf("") }
+    var targetId by rememberSaveable { mutableStateOf("") }
+    var productQuery by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     var quantity by rememberSaveable { mutableStateOf("") }
     var unit by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("") }
-    var storeMode by rememberSaveable { mutableStateOf(false) }
-    var editingId by rememberSaveable { mutableStateOf("") }
-    var editedCategory by rememberSaveable { mutableStateOf("") }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
-    var historyQuery by rememberSaveable { mutableStateOf("") }
-    var confirmClear by rememberSaveable { mutableStateOf(false) }
-    val history by remember(dao) { dao.history() }.collectAsStateWithLifecycle(emptyList())
-    val frequent = remember(history) { history.groupBy { it.name }.values.sortedByDescending { it.size }.map { it.first() } }
-    var error by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("shopping_display", android.content.Context.MODE_PRIVATE) }
-    var grouped by remember { mutableStateOf(prefs.getBoolean("grouped", true)) }
-    var order by remember { mutableStateOf(prefs.getString("order", "[]") ?: "[]") }
-    val allGroups by remember(dao) { dao.categories() }.collectAsStateWithLifecycle(emptyList())
-    val orderedGroups = remember(order, allGroups) {
-        val json = org.json.JSONArray(order)
-        ((0 until json.length()).map { json.getString(it) } + allGroups).distinct().filter { it in allGroups }
-    }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var voicePreview by rememberSaveable { mutableStateOf("") }
+    var voiceOpen by rememberSaveable { mutableStateOf(false) }
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var repeatSource by rememberSaveable { mutableStateOf("") }
-    var repeatTitle by rememberSaveable { mutableStateOf("") }
-    val activity = LocalActivity.current
-    DisposableEffect(activity, storeMode) {
+    var error by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    DisposableEffect(activity,storeMode) {
         if (storeMode) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { if (storeMode) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    LaunchedEffect(request) { if (request == "purchase") { showHistory = false; storeMode = false; consumeAdd() } }
-    val products by remember(selected) { dao.items(selected) }.collectAsStateWithLifecycle(emptyList())
-    if (repeatSource.isNotBlank()) AlertDialog(onDismissRequest = { repeatSource = "" },
-        title = { Text("Повторить список") },
-        text = { OutlinedTextField(repeatTitle, { repeatTitle = it }, label = { Text("Название нового списка") }) },
-        confirmButton = { TextButton(enabled = repeatTitle.isNotBlank(), onClick = {
-            val source = repeatSource
-            val target = ShoppingList(UUID.randomUUID().toString(), repeatTitle.trim())
-            scope.launch { try { dao.repeatList(source, target); selected = target.id; repeatSource = ""; error = false } catch (e: Exception) { error = true } }
-        }) { Text("Создать") } },
-        dismissButton = { TextButton(onClick = { repeatSource = "" }) { Text("Отмена") } })
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("Очистить историю покупок?") },
-        text = { Text("Списки покупок останутся без изменений.") },
-        confirmButton = { TextButton(onClick = { scope.launch { try { dao.clearHistory(); confirmClear = false; error = false } catch (e: Exception) { error = true } } }) { Text("Очистить") } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Отмена") } })
-    val editing = products.firstOrNull { it.id == editingId }
-    if (editing != null) AlertDialog(onDismissRequest = { editingId = "" },
-        title = { Text("Группа продукта") },
-        text = { OutlinedTextField(editedCategory, { editedCategory = it }, label = { Text("Группа") }) },
-        confirmButton = { TextButton(enabled = editedCategory.isNotBlank(), onClick = {
-            val group = editedCategory.trim()
-            scope.launch { try { dao.correctCategory(editing, group); editingId = ""; error = false } catch (e: Exception) { error = true } }
-        }) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = { editingId = "" }) { Text("Отмена") } })
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Покупки", style = MaterialTheme.typography.headlineLarge) }
-        if (!storeMode) {
-            item { TextButton(onClick = { showSettings = !showSettings }) { Text("Настройки групп") } }
-            if (showSettings) {
-                item { Row { Text("Группировка", Modifier.weight(1f)); Switch(grouped, { grouped = it; prefs.edit().putBoolean("grouped", it).apply() }) } }
-                items(orderedGroups, key = { "order-" + it }) { group ->
-                    Row {
-                        Text(group, Modifier.weight(1f))
-                        val index = orderedGroups.indexOf(group)
-                        fun move(delta: Int) {
-                            val next = orderedGroups.toMutableList()
-                            next.add(index + delta, next.removeAt(index))
-                            order = org.json.JSONArray(next).toString()
-                            prefs.edit().putString("order", order).apply()
-                        }
-                        TextButton(enabled = index > 0, onClick = { move(-1) }) { Text("↑") }
-                        TextButton(enabled = index < orderedGroups.lastIndex, onClick = { move(1) }) { Text("↓") }
-                    }
-                }
+    fun openProduct(item: ShoppingItem? = null, listId: String = current?.id.orEmpty()) {
+        if (listId.isBlank()) { listTitle = ""; repeatId = ""; addAfterList = true; listDialog = true; return }
+        targetId = listId; editingId = item?.id.orEmpty()
+        title=item?.title.orEmpty(); quantity=item?.quantity.orEmpty(); unit=item?.unit.orEmpty(); category=item?.category.orEmpty()
+        error=""; productDialog=true
+    }
+    LaunchedEffect(request) {
+        if (request == "purchase") { storeMode = false; showHistory = false; showSettings = false; openProduct(); consumeAdd() }
+    }
+    BackHandler(enabled = storeMode || showHistory || showSettings) { storeMode = false; showHistory = false; showSettings = false }
+    fun execute(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true; error = ""
+        scope.launch {
+            try { action(); ReminderWorker.refresh(context) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { error = "Не удалось сохранить изменение. Попробуйте снова." }
+            finally { busy = false }
+        }
+    }
+    if (listDialog) AlertDialog(onDismissRequest = { if (!busy) listDialog = false }, title = { Text(if (repeatId.isBlank()) "Новый список" else "Повторить список") },
+        text = { Column { OutlinedTextField(listTitle,{listTitle=it},label={Text("Название списка")},trailingIcon={VoiceInput { listTitle=it }},modifier=Modifier.fillMaxWidth()); if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(enabled = !busy && listTitle.isNotBlank(),onClick = {
+            val list=ShoppingList(UUID.randomUUID().toString(),listTitle.trim())
+            execute { if(repeatId.isBlank()) dao.addList(list) else dao.repeatList(repeatId,list);selected=list.id;listDialog=false
+                if(addAfterList) { openProduct(listId=list.id); addAfterList=false }
             }
-            item { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Скрыть историю" else "История покупок") } }
-            if (showHistory) {
-                item {
-                    OutlinedTextField(historyQuery, { historyQuery = it }, label = { Text("Поиск в истории") }, modifier = Modifier.fillMaxWidth())
-                    TextButton(enabled = history.isNotEmpty(), onClick = { confirmClear = true }) { Text("Очистить историю") }
-                    if (history.isEmpty()) Text("История пока пуста")
-                }
-                items(history.filter { ProductCategories.key(it.title).contains(ProductCategories.key(historyQuery)) }, key = { "history-" + it.itemId }) { entry ->
-                    Column {
-                        Text(entry.title + " " + entry.quantity + " " + entry.unit)
-                        Text(java.time.Instant.ofEpochMilli(entry.purchasedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+        }) { Text("Создать") } }, dismissButton = { TextButton(enabled=!busy,onClick={listDialog=false;addAfterList=false}){Text("Отмена")} })
+    if (productDialog) AlertDialog(onDismissRequest = { if (!busy) productDialog=false }, title={Text(if(editingId.isBlank()) "Добавить продукт" else "Изменить продукт")},
+        text={Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            if (lists.size > 1 && editingId.isBlank()) {
+                var choose by remember { mutableStateOf(false) }
+                Box { TextButton(onClick={choose=true}) { Text("Список: "+lists.firstOrNull{it.id==targetId}?.title.orEmpty()) }; DropdownMenu(choose,{choose=false}) { lists.forEach { list -> DropdownMenuItem(text={Text(list.title)},onClick={targetId=list.id;choose=false}) } } }
             }
-            item {
-                OutlinedTextField(listTitle, { listTitle = it }, label = { Text("Название списка") }, modifier = Modifier.fillMaxWidth())
-                Button(enabled = listTitle.isNotBlank(), onClick = {
-                    val list = ShoppingList(UUID.randomUUID().toString(), listTitle.trim())
-                    scope.launch { try { dao.addList(list); selected = list.id; listTitle = ""; error = false } catch (e: Exception) { error = true } }
-                }) { Text("Создать список") }
+            OutlinedTextField(title,{title=it},label={Text("Продукт")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { title=it }})
+            if (editingId.isBlank()) Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) { VoiceInput { voicePreview=it;voiceOpen=true }; Text("Продиктовать несколько покупок") }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(quantity,{quantity=it},label={Text("Количество")},modifier=Modifier.weight(1f));OutlinedTextField(unit,{unit=it},label={Text("Единица")},modifier=Modifier.weight(1f))}
+            OutlinedTextField(category,{category=it},label={Text("Группа (автоматически)")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { category=it }})
+            if (editingId.isBlank() && frequent.isNotEmpty()) { Text("Частые продукты",style=MaterialTheme.typography.titleSmall);frequent.take(4).forEach { e -> TextButton(onClick={title=e.title;quantity=e.quantity;unit=e.unit;category=e.category}){Text(e.title)} } }
+            if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+        }},
+        confirmButton={TextButton(enabled=!busy && title.isNotBlank() && targetId.isNotBlank(),onClick={
+            val id=editingId; val listId=targetId; val name=title.trim();val qty=quantity.trim();val measure=unit.trim();val manual=category.trim()
+            execute {
+                val group=manual.ifBlank{dao.rememberedCategory(ProductCategories.key(name))?:ProductCategories.suggest(name)}
+                if(id.isBlank()) dao.addCategorized(ShoppingItem(UUID.randomUUID().toString(),listId,name,qty,measure,group),manual.isNotBlank())
+                else { val item=dao.findItem(id)?:error("Продукт не найден");dao.updateItem(item.copy(title=name,quantity=qty,unit=measure,category=group));if(manual.isNotBlank())dao.rememberCategory(ProductCategory(ProductCategories.key(name),group)) }
+                selected=listId; productDialog=false
             }
-            items(lists, key = { "list-" + it.id }) { list ->
-                Row {
-                    FilterChip(selected = selected == list.id, onClick = { selected = list.id }, label = { Text(list.title) }, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { repeatSource = list.id; repeatTitle = list.title + " (копия)" }) { Text("Повторить") }
-                }
-                TrashButton(list.title) { trash, now -> trash.trashShoppingList(list.id, now); if (selected == list.id) selected = "" }
+        }){Text("Сохранить")}},dismissButton={TextButton(enabled=!busy,onClick={productDialog=false}){Text("Отмена")}})
+    if(voiceOpen) AlertDialog(onDismissRequest={voiceOpen=false},title={Text("Проверить покупки")},text={Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text("Разделите продукты запятыми. Исправьте при необходимости перед сохранением.")
+        OutlinedTextField(voicePreview,{voicePreview=it},modifier=Modifier.fillMaxWidth())
+        VoiceProducts.parse(voicePreview).forEach{ Text(listOf(it.title,it.quantity,it.unit).filter{v->v.isNotBlank()}.joinToString(" ")) }
+    }},confirmButton={TextButton(enabled=!busy&&targetId.isNotBlank()&&VoiceProducts.parse(voicePreview).isNotEmpty(),onClick={
+        val entries=VoiceProducts.parse(voicePreview);val list=targetId
+        execute { dao.addIngredients(list,entries);selected=list;voiceOpen=false;productDialog=false;voicePreview="" }
+    }){Text("Добавить")}},dismissButton={TextButton(onClick={voiceOpen=false}){Text("Отмена")}})
+    if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить историю покупок?")},text={Text("Сами списки останутся без изменений.")},confirmButton={TextButton(enabled=!busy,onClick={execute{dao.clearHistory();confirmClear=false}}){Text("Очистить")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
+    LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        item { PlannerCard {
+            Text(if(storeMode) "Режим магазина" else "Покупки",style=MaterialTheme.typography.titleLarge)
+            if(current!=null) {
+                Text(current.title,style=MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Куплено: ${products.count{it.bought}} из ${products.size}",Modifier.weight(1f));Switch(storeMode,{storeMode=it})}
+                LinearProgressIndicator(progress={if(products.isEmpty())0f else products.count{it.bought}.toFloat()/products.size},modifier=Modifier.fillMaxWidth())
+                if(!storeMode)Button(onClick={openProduct()},modifier=Modifier.fillMaxWidth()){Text("Добавить продукт")}
+            } else Text("Создайте первый список покупок.")
+            if(!storeMode) {
+                OutlinedButton(onClick={listTitle="";repeatId="";addAfterList=false;listDialog=true},modifier=Modifier.fillMaxWidth()){Text("Новый список")}
+                Row { TextButton(onClick={showSettings=!showSettings;showHistory=false}){Text("Группы")}; TextButton(onClick={showHistory=!showHistory;showSettings=false}){Text("История")} }
+            }
+        } }
+        if(!storeMode && showSettings) {
+            item { PlannerCard{Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Группировать продукты",Modifier.weight(1f));Switch(grouped,{grouped=it;prefs.edit().putBoolean("grouped",it).apply()})}} }
+            items(groups,key={"group-order:"+it}){group->PlannerCard { Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){ Text(group,Modifier.weight(1f)); val n=groups.indexOf(group)
+                fun move(delta:Int){val next=groups.toMutableList();next.add(n+delta,next.removeAt(n));order=org.json.JSONArray(next).toString();prefs.edit().putString("order",order).apply()}
+                TextButton(enabled=n>0,onClick={move(-1)}){Text("↑")};TextButton(enabled=n<groups.lastIndex,onClick={move(1)}){Text("↓")}
+            } } }
+        }
+        if(!storeMode && showHistory) {
+            item { PlannerCard { OutlinedTextField(historyQuery,{historyQuery=it},label={Text("Поиск в истории")},trailingIcon={VoiceInput{historyQuery=it}},modifier=Modifier.fillMaxWidth());TextButton(enabled=history.isNotEmpty(),onClick={confirmClear=true}){Text("Очистить историю")};if(history.isEmpty())Text("История пока пуста") } }
+            items(history.filter{SearchText.matches(historyQuery,it.title,it.category)},key={"history:"+it.itemId}){e->PlannerCard{Text(e.title,style=MaterialTheme.typography.titleMedium);Text(e.quantity+" "+e.unit);Text(java.time.Instant.ofEpochMilli(e.purchasedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),style=MaterialTheme.typography.bodySmall)}}
+        }
+        if(!storeMode && !showHistory && !showSettings && lists.isNotEmpty()){
+            item{Text("Списки",style=MaterialTheme.typography.titleMedium)}
+            items(lists,key={"list:"+it.id}) { list ->
+                PlannerCard { Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    FilterChip(current?.id==list.id,{selected=list.id;productQuery=""},label={Text(list.title)},modifier=Modifier.weight(1f))
+                    TextButton(onClick={repeatId=list.id;listTitle=list.title+" (копия)";addAfterList=false;listDialog=true}){Text("Повторить")}
+                }; TrashButton(list.title){trash,now->trash.trashShoppingList(list.id,now);if(selected==list.id)selected=""} }
             }
         }
-        if (lists.any { it.id == selected }) {
-            item {
-                Text(lists.first { it.id == selected }.title, style = MaterialTheme.typography.titleLarge)
-                Row { Text("В магазине", Modifier.weight(1f)); Switch(storeMode, { storeMode = it }) }
-                OutlinedTextField(productQuery, { productQuery = it }, label = { Text("Поиск продуктов") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Куплено: ${products.count { it.bought }} из ${products.size}")
-                LinearProgressIndicator(progress = { if (products.isEmpty()) 0f else products.count { it.bought }.toFloat() / products.size }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(title, { title = it }, label = { Text("Продукт") }, modifier = Modifier.fillMaxWidth())
-                var voicePreview by rememberSaveable { mutableStateOf("") }
-                var voiceOpen by rememberSaveable { mutableStateOf(false) }
-                VoiceInput { spoken -> voicePreview = spoken; voiceOpen = true }
-                if (voiceOpen) AlertDialog(onDismissRequest = { voiceOpen = false }, title = { Text("Проверить продукты") },
-                    text = { Column {
-                        Text("Разделяй продукты запятыми или новой строкой. Проверь количество.")
-                        OutlinedTextField(voicePreview, { voicePreview = it }, modifier = Modifier.fillMaxWidth())
-                        VoiceProducts.parse(voicePreview).forEach { Text(listOf(it.title,it.quantity,it.unit).filter { part -> part.isNotBlank() }.joinToString(" ")) }
-                    } }, confirmButton = { TextButton(enabled = selected.isNotBlank() && VoiceProducts.parse(voicePreview).isNotEmpty(), onClick = {
-                        val entries = VoiceProducts.parse(voicePreview)
-                        val listId = selected
-                        scope.launch { try { dao.addIngredients(listId, entries); voiceOpen = false; voicePreview = ""; error = false } catch (e: Exception) { error = true } }
-                    }) { Text("Добавить") } }, dismissButton = { TextButton(onClick = { voiceOpen = false }) { Text("Отмена") } })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Количество") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(unit, { unit = it }, label = { Text("Единица") }, modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(category, { category = it }, label = { Text("Группа") }, modifier = Modifier.fillMaxWidth())
-                Button(enabled = title.isNotBlank(), onClick = {
-                    val name = title.trim()
-                    val listId = selected
-                    val qty = quantity.trim()
-                    val measure = unit.trim()
-                    val manual = category.trim()
-                    scope.launch { try {
-                        val group = manual.ifBlank { dao.rememberedCategory(ProductCategories.key(name)) ?: ProductCategories.suggest(name) }
-                        dao.addCategorized(ShoppingItem(UUID.randomUUID().toString(), listId, name, qty, measure, group), manual.isNotBlank()); title = ""; quantity = ""; unit = ""; category = ""; error = false } catch (e: Exception) { error = true } }
-                }) { Text("Добавить продукт") }
+        if(current!=null&&!showHistory&&!showSettings) {
+            item{OutlinedTextField(productQuery,{productQuery=it},label={Text("Поиск продуктов")},trailingIcon={VoiceInput{productQuery=it}},modifier=Modifier.fillMaxWidth(),singleLine=true)}
+            val visible=products.filter{SearchText.matches(productQuery,it.title,it.category)}
+            val active=visible.filterNot{it.bought}
+            val groupedItems=if(grouped)active.groupBy{it.category}.entries.sortedBy{groups.indexOf(it.key).let{n->if(n<0)Int.MAX_VALUE else n}}.map{it.key to it.value}else listOf("" to active)
+            if(active.isEmpty())item{EmptyState("Нет активных покупок",if(storeMode)"Все продукты куплены либо список пуст." else "Добавьте продукт в выбранный список.")}
+            groupedItems.forEach{(group,entries)->
+                if(grouped)item{TextButton(onClick={collapsed=ArrayList(if(group in collapsed)collapsed.filterNot{it==group}else collapsed+group)}){Text((if(group in collapsed)"▸ " else "▾ ")+group)}}
+                if(!grouped||group !in collapsed)items(entries,key={it.id}){p->PlannerCard{
+                    ProductRow(p,storeMode){execute{dao.setBought(p.id,true)}}
+                    if(!storeMode)Row { TextButton(onClick={openProduct(p)}){Text("Изменить")};TrashButton(p.title){trash,now->trash.trashShoppingItem(p.id,now)} }
+                }}
             }
-            if (!storeMode && frequent.isNotEmpty()) {
-                item { Text("Часто покупаемые", style = MaterialTheme.typography.titleMedium) }
-                items(frequent.filter { title.isBlank() || it.name.contains(ProductCategories.key(title)) }.take(8), key = { "frequent-" + it.name }) { entry ->
-                    TextButton(onClick = { title = entry.title; quantity = entry.quantity; unit = entry.unit; category = entry.category }) {
-                        Text(listOf(entry.title, entry.quantity, entry.unit).filter { it.isNotBlank() }.joinToString(" "))
-                    }
-                }
-            }
-            val filteredProducts = products.filter { SearchText.matches(productQuery, it.title, it.category) }
-            val active = filteredProducts.filterNot { it.bought }
-            val groupedItems = if (grouped) active.groupBy { it.category }.entries.sortedBy { orderedGroups.indexOf(it.key).let { i -> if (i < 0) Int.MAX_VALUE else i } }.map { it.key to it.value } else listOf("" to active)
-            groupedItems.forEach { (group, entries) ->
-                if (grouped) item { TextButton(onClick = { collapsed = ArrayList(if (group in collapsed) collapsed.filterNot { it == group } else collapsed + group) }) { Text((if (group in collapsed) "▸ " else "▾ ") + group) } }
-                if (!grouped || group !in collapsed) items(entries, key = { it.id }) { product ->
-                    Column {
-                        ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, true); error = false } catch (e: Exception) { error = true } } }
-                        if (!storeMode) {
-                            TextButton(onClick = { editingId = product.id; editedCategory = product.category }) { Text("Изменить группу") }
-                            TrashButton(product.title) { trash, now -> trash.trashShoppingItem(product.id, now) }
-                        }
-                    }
-                }
-            }
-            item { Text("Купленные", style = MaterialTheme.typography.titleMedium) }
-            items(filteredProducts.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, false); error = false } catch (e: Exception) { error = true } } }; if (!storeMode) TrashButton(product.title) { trash, now -> trash.trashShoppingItem(product.id, now) } }
+            item{Text("Купленные",style=MaterialTheme.typography.titleMedium)}
+            items(visible.filter{it.bought},key={it.id}){p->PlannerCard{ProductRow(p,storeMode){execute{dao.setBought(p.id,false)}};if(!storeMode)TrashButton(p.title){trash,now->trash.trashShoppingItem(p.id,now)}}}
         }
-        if (error) item { Text("Не удалось сохранить изменение", color = MaterialTheme.colorScheme.error) }
+        if(error.isNotBlank())item{Text(error,color=MaterialTheme.colorScheme.error)}
     }
 }
 
 @Composable
-private fun ProductRow(product: ShoppingItem, storeMode: Boolean, toggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = if (storeMode) 64.dp else 48.dp).clickable(onClick = toggle), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Checkbox(product.bought, onCheckedChange = null)
-        Column(Modifier.padding(start = 12.dp)) {
-            Text(product.title, style = if (storeMode) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
-            Text(listOf(product.quantity, product.unit).filter { it.isNotBlank() }.joinToString(" "))
+private fun ProductRow(product:ShoppingItem,storeMode:Boolean,toggle:()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=if(storeMode)64.dp else 48.dp).clickable(onClick=toggle),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+        Checkbox(product.bought,onCheckedChange=null)
+        Column(Modifier.padding(start=12.dp).weight(1f)) {
+            Text(product.title,style=if(storeMode)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
+            Text(listOf(product.quantity,product.unit).filter{it.isNotBlank()}.joinToString(" "))
         }
     }
 }

@@ -16,6 +16,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,14 +76,22 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     val dark = when (settings.theme) { "light" -> false; "dark" -> true; else -> systemDark }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val adjusted = androidx.compose.ui.unit.Density(density.density, if (settings.scale == 0) density.fontScale else settings.scale / 100f)
-    val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), primaryContainer = Color(0xFF40594B), onPrimaryContainer = Color(0xFFF0F5EB), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
-    else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), primaryContainer = Color(0xFFCBDDC3), onPrimaryContainer = Color(0xFF254B32), surface = Color.White, onSurface = Color(0xFF254B32))
+    val colors = plannerColors(dark)
+    val activity = LocalActivity.current
+    SideEffect {
+        activity?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) selected = 3 }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) { selected = 3; searchOpen = false } }
     var addMenu by remember { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf("") }
     val consumeAdd = { request = "" }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
     fun add(kind: String) {
         searchOpen = false
         selected = when(kind) { "task" -> 0; "purchase" -> 1; "note","movie" -> 2; "recipe" -> 3; else -> 4 }
@@ -99,24 +111,38 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjusted) {
     MaterialTheme(colorScheme = colors) {
         Scaffold(containerColor = colors.background, topBar = {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { searchOpen = true }) { Text("Поиск") }
+            Surface(color = colors.surface, shadowElevation = 2.dp) {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_nav_plan), null, tint = colors.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Планировщик", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                        Text(if (searchOpen) "Поиск" else sections[selected], style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { searchOpen = !searchOpen }) { Icon(painterResource(R.drawable.ic_nav_search), "Поиск", tint = colors.primary) }
+                }
             }
         }, floatingActionButton = {
             if (!searchOpen && selected != 4) QuickAddButton({ add(listOf("task","purchase","note","recipe")[selected]) }, { addMenu = true })
             else if (!searchOpen) QuickAddButton({ addMenu = true }, { addMenu = true })
         }, bottomBar = {
-            NavigationBar { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
+            NavigationBar(containerColor = colors.surface, contentColor = colors.onSurface) { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
                 val name = sections[i]
-                NavigationBarItem(alwaysShowLabel = true, selected = selected == i, onClick = { selected = i }, icon = { Text(listOf("✓", "▤", "≡", "◇", "⋯")[i]) }, label = { Text(name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
+                NavigationBarItem(alwaysShowLabel = true, selected = selected == i && !searchOpen, onClick = { searchOpen = false; selected = i; request = "" },
+                    colors = NavigationBarItemDefaults.colors(indicatorColor = colors.primaryContainer, selectedIconColor = colors.onPrimaryContainer, selectedTextColor = colors.primary, unselectedIconColor = colors.onSurfaceVariant, unselectedTextColor = colors.onSurfaceVariant),
+                    icon = { Icon(painterResource(listOf(R.drawable.ic_nav_plan,R.drawable.ic_nav_shopping,R.drawable.ic_nav_notes,R.drawable.ic_nav_recipes,R.drawable.ic_nav_menu)[i]), null) },
+                    label = { Text(name, fontSize = 11.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) })
             } }
         }) { padding ->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
                 val wide = maxWidth >= 600.dp
                 if (addMenu) AlertDialog(onDismissRequest = { addMenu = false }, title = { Text("Создать") }, text = {
                     Column { listOf("task" to "Задачу","purchase" to "Покупку","note" to "Заметку","recipe" to "Рецепт","movie" to "Фильм","birthday" to "День рождения").forEach { (kind,label) -> TextButton(onClick = { add(kind) }) { Text(label) } } }
                 }, confirmButton = { TextButton(onClick = { addMenu = false }) { Text("Отмена") } })
-                if (searchOpen) GlobalSearch(dao, shopping, notes, recipes, movies, birthdays) { searchOpen = false }
+                if (searchOpen) GlobalSearch(dao, shopping, notes, recipes, movies, birthdays, { searchOpen = false }) { section ->
+                    searchOpen = false; selected = when(section) { "План" -> 0; "Покупки" -> 1; "Заметки", "Фильмы" -> 2; "Рецепты" -> 3; else -> 4 }; request = when(section) { "Фильмы" -> "show-movies"; "Заметки" -> "show-notes"; "Дни рождения" -> "show-birthdays"; else -> "" }
+                }
                 else sectionState.SaveableStateProvider(selected) {
                     if (selected == 0) Plan(dao, birthdays, wide, request, consumeAdd)
                     else if (selected == 1) Shopping(shopping, request, consumeAdd)
@@ -134,7 +160,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: String, consumeAdd: () -> Unit) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(request) { if (request == "task" && editingId == null) { editingId = ""; consumeAdd() } }
+    LaunchedEffect(request) { if (request == "task") { if (editingId == null) editingId = ""; consumeAdd() } }
     var priorityFilter by rememberSaveable { mutableIntStateOf(-1) }
     var taskQuery by rememberSaveable { mutableStateOf("") }
     var showDone by rememberSaveable { mutableStateOf(false) }
@@ -198,17 +224,19 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
             editingId = null
         }, onStop = if (editTask != null && editTask.seriesId.isNotBlank()) ({ dao.stopSeries(editTask.seriesId, editTask.day); ReminderWorker.refresh(context); editingId = null }) else null)
     }
+    var planOptions by rememberSaveable { mutableStateOf(false) }
     val header: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("План", style = MaterialTheme.typography.headlineLarge)
+        PlannerCard {
+            Text("План на день", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { day = LocalDate.parse(day).minusDays(1).toString() }) { Text("‹") }
-                Text(day, modifier = Modifier.weight(1f).padding(top = 12.dp))
+                Text(LocalDate.parse(day).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM, EEEE", java.util.Locale.forLanguageTag("ru"))), modifier = Modifier.weight(1f).padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
                 OutlinedButton(onClick = { day = LocalDate.parse(day).plusDays(1).toString() }) { Text("›") }
             }
+            if (day != today) TextButton(onClick = { day = today }) { Text("Сегодня") }
             Holidays.names(LocalDate.parse(day)).forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             people.filter { BirthdayDates.occurrence(it, LocalDate.parse(day).year).toString() == day }.forEach { Text("День рождения: " + it.name, color = MaterialTheme.colorScheme.primary) }
-            Text(if (tasks.isEmpty()) "Нет задач" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}")
+            Text(if (tasks.isEmpty()) "Нет задач на этот день" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}", style = MaterialTheme.typography.titleMedium)
             LinearProgressIndicator(progress = { if (tasks.isEmpty()) 0f else tasks.count { it.completed }.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
             if (maintenanceError) Text("Не удалось обновить повторения", color = MaterialTheme.colorScheme.error)
             if (day == today && movedCount > 0) Text("Перенесено задач: " + movedCount)
@@ -216,6 +244,9 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
+            Button(onClick = { editingId = "" }, modifier = Modifier.fillMaxWidth()) { Text("Добавить задачу") }
+            TextButton(onClick = { planOptions = !planOptions }) { Text(if (planOptions) "Скрыть настройки плана" else "Настройки плана") }
+            if (planOptions) {
             var settingsOpen by remember { mutableStateOf(false) }
             TextButton(onClick = { settingsOpen = true }) { Text("Настройки просроченных задач") }
             if (settingsOpen) AlertDialog(onDismissRequest = { settingsOpen = false }, title = { Text("Просроченные задачи") },
@@ -235,8 +266,8 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
             var reminderSettings by remember { mutableStateOf(false) }
             TextButton(onClick = { reminderSettings = true }) { Text("Время напоминаний") }
             if (reminderSettings) ReminderSettings { reminderSettings = false }
-            Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
-            OutlinedTextField(taskQuery, { taskQuery = it }, label = { Text("Поиск задач за день") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            OutlinedTextField(taskQuery, { taskQuery = it }, label = { Text("Поиск задач за день") }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { taskQuery = it } })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Приоритет:", Modifier.padding(top = 12.dp))
                 var expanded by remember { mutableStateOf(false) }
@@ -251,12 +282,12 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
     }
     val planScroll = rememberLazyListState()
     val list: @Composable () -> Unit = {
-        LazyColumn(state = planScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = planScroll, contentPadding = PaddingValues(top = 8.dp, bottom = 84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "header") { header() }
             if (!wide) item(key = "calendar") {
                 TextButton(onClick = { calendarOpen = !calendarOpen }) { Text(if (calendarOpen) "Свернуть календарь" else "Показать календарь") }
-                if (calendarOpen) calendar()
+                if (calendarOpen) PlannerCard { calendar() }
             }
-            item(key = "header") { header() }
             items(tasks.filter { !it.completed && SearchText.matches(taskQuery, it.title, it.description) && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
                 TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
             }
@@ -273,7 +304,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
         }
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { calendar() }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { PlannerCard { calendar() } }
         Box(Modifier.weight(1f)) { list() }
     } else list()
 }

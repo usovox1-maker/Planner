@@ -23,7 +23,7 @@ object TaskPriorities {
 @Composable
 fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
     val color = when(task.priority) { 3 -> Color(0xFFB84A4A); 2 -> Color(0xFFC17B28); 1 -> Color(0xFF467B50); else -> MaterialTheme.colorScheme.outline }
-    Row(Modifier.fillMaxWidth()) {
+    PlannerCard { Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(task.completed, complete)
         Column(Modifier.weight(1f).clickable(onClick = edit).padding(vertical = 8.dp)) {
             Text(task.title, style = MaterialTheme.typography.titleMedium)
@@ -31,8 +31,9 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
             if (task.seriesId.isNotBlank()) Text("Повторяющаяся задача", style = MaterialTheme.typography.labelSmall)
             if (task.originalDay.isNotBlank() && task.originalDay != task.day) Text("Исходная дата: " + task.originalDay)
             if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
-            TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) }
         }
+        }
+        Row { TextButton(onClick = edit) { Text("Изменить") }; TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) } }
     }
 }
 
@@ -63,8 +64,8 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
     else AlertDialog(onDismissRequest = { if (!busy) onCancel() }, title = { Text(if (task == null) "Новая задача" else "Редактирование") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, enabled = !busy, label = { Text("Название") })
-                OutlinedTextField(description, { description = it }, trailingIcon = { VoiceInput { spoken -> description = if (description.isBlank()) spoken else description + " " + spoken } }, enabled = !busy, label = { Text("Описание") })
+                OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, enabled = !busy, label = { Text("Название") })
+                OutlinedTextField(description, { description = it }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { spoken -> description = if (description.isBlank()) spoken else description + " " + spoken } }, enabled = !busy, label = { Text("Описание") })
                 OutlinedTextField(date, { date = it }, enabled = !busy, label = { Text("Дата (ГГГГ-ММ-ДД)") })
                 OutlinedTextField(time, { time = it }, enabled = !busy, label = { Text("Время (ЧЧ:ММ, необязательно)") })
                 (0..3).forEach { value -> FilterChip(priority == value, { priority = value }, enabled = !busy, label = { Text(TaskPriorities.label(value)) }) }

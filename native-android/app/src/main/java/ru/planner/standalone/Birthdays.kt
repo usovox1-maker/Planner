@@ -1,6 +1,7 @@
 package ru.planner.standalone
 
 import androidx.room.*
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -53,8 +54,9 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
         name = person?.name.orEmpty(); day = person?.day?.toString().orEmpty(); month = person?.month?.toString().orEmpty()
         year = person?.year?.toString().orEmpty(); comment = person?.comment.orEmpty(); error = ""; editing = true
     }
-    LaunchedEffect(request, editing) { if (request == "birthday" && !editing) { open(null); consumeAdd() } }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LaunchedEffect(request) { if (request == "birthday") { if (!editing) open(null); consumeAdd() } }
+    BackHandler(enabled= !busy) { if(editing) editing=false else back() }
+    LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onClick = { if (editing) editing = false else back() }, enabled = !busy) { Text("Назад") }; Text("Дни рождения", style = MaterialTheme.typography.headlineLarge) }
         if (editing) {
             item { OutlinedTextField(name, { name = it }, trailingIcon = { VoiceInput { spoken -> name = if (name.isBlank()) spoken else name + " " + spoken } }, label = { Text("Имя") }, modifier = Modifier.fillMaxWidth()) }
@@ -81,7 +83,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
             }
         } else {
             item { Button(onClick = { open(null) }) { Text("Добавить день рождения") } }
-            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth(), trailingIcon={VoiceInput{query=it}}) }
             val visible = people.filter { it.name.contains(query, true) }.sortedBy { BirthdayDates.next(it, today) }
             if (visible.isEmpty()) item { Text("Нет записей") }
             items(visible, key = { it.id }) { person ->

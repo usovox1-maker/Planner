@@ -1,6 +1,7 @@
 package ru.planner.standalone
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -61,10 +62,11 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         folderId = if (note != null) note.folderId else filter.takeIf { it.isNotEmpty() }
         editing = true
     }
-    LaunchedEffect(request, editing) { if (request == "note" && !editing) { open(null); consumeAdd() } }
+    LaunchedEffect(request) { if (request == "note") { if (!editing) open(null); consumeAdd() } }
+    BackHandler(enabled = editing && !saving) { editing = false }
     if (creatingFolder) AlertDialog(onDismissRequest = { creatingFolder = false },
         title = { Text("Новая папка") },
-        text = { OutlinedTextField(folderName, { folderName = it }, label = { Text("Название") }) },
+        text = { OutlinedTextField(folderName, { folderName = it }, label = { Text("Название") }, trailingIcon = { VoiceInput { folderName = it } }) },
         confirmButton = { TextButton(enabled = folderName.isNotBlank() && !saving, onClick = {
             val folder = NoteFolder(UUID.randomUUID().toString(), folderName.trim())
             saving = true
@@ -76,9 +78,9 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(state = listingScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Заметки", style = MaterialTheme.typography.headlineLarge) }
-            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск заметок") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск заметок") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
             item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новая заметка") } }
             item { TextButton(onClick = { creatingFolder = true }) { Text("Новая папка") } }
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все заметки") }) }
@@ -87,7 +89,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
                 TrashButton(folder.title, !editing) { trash, now -> trash.trashNoteFolder(folder.id, now); if (filter == folder.id) filter = "" }
             }
             val visible = notes.filter { (filter.isEmpty() || it.folderId == filter) && (it.title.contains(query, true) || it.body.contains(query, true)) }
-            if (visible.isEmpty()) item { Text("Нет заметок") }
+            if (visible.isEmpty()) item { EmptyState("Нет заметок", "Создайте заметку или выберите другую папку.") }
             items(visible, key = { it.id }) { note ->
                 OutlinedButton(enabled = !editing, onClick = { open(note) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
@@ -100,21 +102,20 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         }
     }
     val editor: @Composable () -> Unit = {
-        if (editing) LazyColumn(state = editorScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Редактор заметки", style = MaterialTheme.typography.titleLarge) }
+        if (editing) Column(Modifier.fillMaxSize()) {
+            EditorHeader("Редактор заметки", saving, title.isNotBlank() || body.isNotBlank(), { editing = false }) {
+                val note = Note(id, folderId, title.trim(), body, System.currentTimeMillis())
+                saving = true
+                scope.launch { try { dao.save(note); editing = false; error = false } catch (e: Exception) { error = true } finally { saving = false } }
+            }
+            if (error) Text("Не удалось сохранить", color = MaterialTheme.colorScheme.error)
+            LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(body, { body = it }, trailingIcon = { VoiceInput { spoken -> body = if (body.isBlank()) spoken else body + " " + spoken } }, label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             item { Text("Папка"); FilterChip(folderId == null, { folderId = null }, label = { Text("Без папки") }) }
             items(folders, key = { it.id }) { folder -> FilterChip(folderId == folder.id, { folderId = folder.id }, label = { Text(folder.title) }) }
-            item {
-                Button(enabled = !saving && (title.isNotBlank() || body.isNotBlank()), onClick = {
-                    val note = Note(id, folderId, title.trim(), body, System.currentTimeMillis())
-                    saving = true
-                    scope.launch { try { dao.save(note); editing = false; error = false } catch (e: Exception) { error = true } finally { saving = false } }
-                }) { Text("Сохранить") }
-                if (error) Text("Не удалось сохранить", color = MaterialTheme.colorScheme.error)
             }
-        } else Text("Выбери заметку или создай новую")
+        } else EmptyState("Редактор заметки", "Выберите заметку или создайте новую.")
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Box(Modifier.weight(1f)) { listing() }

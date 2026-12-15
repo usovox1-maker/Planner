@@ -24,6 +24,21 @@ for scale in 0.5 0.75 1.0 1.25 1.5; do
         adb exec-out screencap -p > "screenshots/$1-$scale-$mode.png"
     done
 done
+# Capture every primary section at the normal font scale, in both themes.
+adb shell settings put system font_scale 1.0
+case "$1" in
+    cover) width=1080; height=2520 ;;
+    unfolded) width=1968; height=2184 ;;
+esac
+for mode in no yes; do
+    adb shell cmd uimode night "$mode"
+    sleep 2
+    for i in 0 1 2 3 4; do
+        adb shell input tap "$((width*(2*i+1)/10))" "$((height-130))"
+        sleep 2
+        adb exec-out screencap -p > "screenshots/$1-section-$i-$mode.png"
+    done
+done
 adb shell wm size reset
 adb shell wm density reset
 adb shell settings put system font_scale 1.0

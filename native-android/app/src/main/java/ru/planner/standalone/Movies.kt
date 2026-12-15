@@ -1,6 +1,7 @@
 package ru.planner.standalone
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -36,7 +37,7 @@ interface MovieDao {
 @Composable
 fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
     var films by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(request) { if (request == "movie") films = true else if (request == "note") films = false }
+    LaunchedEffect(request) { when (request) { "movie" -> films=true; "note" -> films=false; "show-movies" -> {films=true;consumeAdd()}; "show-notes" -> {films=false;consumeAdd()}; else -> Unit } }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column {
         Row {
@@ -83,7 +84,8 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
         poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
     }
-    LaunchedEffect(request, editing) { if (request == "movie" && !editing) { open(null); consumeAdd() } }
+    LaunchedEffect(request) { if (request == "movie") { if (!editing) open(null); consumeAdd() } }
+    BackHandler(enabled = editing && !busy && !importing) { editing = false }
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
         title = { Text("Импорт фильма") },
         text = { Column {
@@ -116,14 +118,14 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(state = listingScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Фильмы", style = MaterialTheme.typography.headlineLarge) }
-            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск фильмов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
             item { Button(enabled = !editing, onClick = { open(null) }) { Text("Добавить фильм") }; TextButton(enabled = !editing && !busy, onClick = { url = ""; error = ""; importing = true }) { Text("Импорт по ссылке") } }
             item { FilterChip(filter.isBlank(), { filter = "" }, label = { Text("Все фильмы") }) }
             items(statuses) { value -> FilterChip(filter == value, { filter = value }, label = { Text(value) }) }
             val visible = movies.filter { (filter.isBlank() || it.status == filter) && (it.title.contains(query, true) || it.genre.contains(query, true)) }
-            if (visible.isEmpty()) item { Text("Нет фильмов") }
+            if (visible.isEmpty()) item { EmptyState("Нет фильмов", "Добавьте фильм или импортируйте по ссылке.") }
             items(visible, key = { it.id }) { movie ->
                 OutlinedButton(enabled = !editing, onClick = { open(movie) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
@@ -138,11 +140,12 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         }
     }
     val editor: @Composable () -> Unit = {
-        if (editing) LazyColumn(state = editorScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editing) LazyColumn(state = editorScroll, contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { TextButton(enabled = !busy, onClick = { editing = false }) { Text("Назад к фильмам") } }
             item { Text("Карточка фильма", style = MaterialTheme.typography.titleLarge); MoviePoster(poster) }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }) }
-            item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }, trailingIcon = { VoiceInput { genre = it } }) }
+            item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, trailingIcon = { VoiceInput { description = it } }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
             items(statuses) { value -> FilterChip(status == value, {
                 status = value
                 if (value == "Просмотрено" && watchedAt.isBlank()) watchedAt = LocalDate.now().toString()
