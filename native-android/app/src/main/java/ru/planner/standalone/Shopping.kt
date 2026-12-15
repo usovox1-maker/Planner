@@ -8,6 +8,9 @@ import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -111,7 +114,7 @@ interface ShoppingDao {
 }
 
 @Composable
-fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}) {
+fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}, wide: Boolean = false) {
     val lists by remember(dao) { dao.lists() }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable { mutableStateOf("") }
     val current = lists.firstOrNull { it.id == selected } ?: lists.firstOrNull()
@@ -211,12 +214,22 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
         execute { dao.addIngredients(list,entries);selected=list;voiceOpen=false;productDialog=false;voicePreview="" }
     }){Text("Добавить")}},dismissButton={TextButton(onClick={voiceOpen=false}){Text("Отмена")}})
     if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить историю покупок?")},text={Text("Сами списки останутся без изменений.")},confirmButton={TextButton(enabled=!busy,onClick={execute{dao.clearHistory();confirmClear=false}}){Text("Очистить")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
-    LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    fun LazyListScope.controls() {
         item { PlannerCard {
             Text(if(storeMode) "Режим магазина" else "Покупки",style=MaterialTheme.typography.titleLarge)
             if(current!=null) {
-                Text(current.title,style=MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Куплено: ${products.count{it.bought}} из ${products.size}",Modifier.weight(1f));Switch(storeMode,{storeMode=it})}
+                if(storeMode) Text(current.title,style=MaterialTheme.typography.titleMedium)
+                else {
+                    var chooseList by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick={chooseList=true},modifier=Modifier.fillMaxWidth()){Text(current.title+"  ▾")}
+                        DropdownMenu(chooseList,{chooseList=false}) {
+                            lists.forEach{ list -> DropdownMenuItem(text={Text(list.title)},onClick={selected=list.id;productQuery="";chooseList=false}) }
+                        }
+                    }
+                }
+                Text("Куплено: ${products.count{it.bought}} из ${products.size}")
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Режим магазина",Modifier.weight(1f));Switch(storeMode,{storeMode=it})}
                 LinearProgressIndicator(progress={if(products.isEmpty())0f else products.count{it.bought}.toFloat()/products.size},modifier=Modifier.fillMaxWidth())
                 if(!storeMode)Button(onClick={openProduct()},modifier=Modifier.fillMaxWidth()){Text("Добавить продукт")}
             } else Text("Создайте первый список покупок.")
@@ -236,6 +249,8 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             item { PlannerCard { OutlinedTextField(historyQuery,{historyQuery=it},label={Text("Поиск в истории")},trailingIcon={VoiceInput{historyQuery=it}},modifier=Modifier.fillMaxWidth());TextButton(enabled=history.isNotEmpty(),onClick={confirmClear=true}){Text("Очистить историю")};if(history.isEmpty())Text("История пока пуста") } }
             items(history.filter{SearchText.matches(historyQuery,it.title,it.category)},key={"history:"+it.itemId}){e->PlannerCard{Text(e.title,style=MaterialTheme.typography.titleMedium);Text(e.quantity+" "+e.unit);Text(java.time.Instant.ofEpochMilli(e.purchasedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),style=MaterialTheme.typography.bodySmall)}}
         }
+    }
+    fun LazyListScope.listPicker() {
         if(!storeMode && !showHistory && !showSettings && lists.isNotEmpty()){
             item{Text("Списки",style=MaterialTheme.typography.titleMedium)}
             items(lists,key={"list:"+it.id}) { list ->
@@ -245,6 +260,8 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 }; TrashButton(list.title){trash,now->trash.trashShoppingList(list.id,now);if(selected==list.id)selected=""} }
             }
         }
+    }
+    fun LazyListScope.entries() {
         if(current!=null&&!showHistory&&!showSettings) {
             item{OutlinedTextField(productQuery,{productQuery=it},label={Text("Поиск продуктов")},trailingIcon={VoiceInput{productQuery=it}},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             val visible=products.filter{SearchText.matches(productQuery,it.title,it.category)}
@@ -262,6 +279,17 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             items(visible.filter{it.bought},key={it.id}){p->PlannerCard{ProductRow(p,storeMode){execute{dao.setBought(p.id,false)}};if(!storeMode)TrashButton(p.title){trash,now->trash.trashShoppingItem(p.id,now)}}}
         }
         if(error.isNotBlank())item{Text(error,color=MaterialTheme.colorScheme.error)}
+    }
+    val compactScroll=rememberLazyListState()
+    val controlsScroll=rememberLazyListState()
+    val entriesScroll=rememberLazyListState()
+    if(wide && !showHistory && !showSettings) {
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+            LazyColumn(Modifier.weight(0.9f),state=controlsScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){controls();listPicker()}
+            LazyColumn(Modifier.weight(1.1f).testTag("shopping-products"),state=entriesScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){entries()}
+        }
+    } else LazyColumn(Modifier.fillMaxSize().testTag("shopping-products"),state=compactScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        controls(); entries(); listPicker()
     }
 }
 

@@ -70,7 +70,9 @@ class NavigationTest {
         compose.onNodeWithTag("quick-add").performClick()
         field("Продукт","Тестовый продукт")
         click("Сохранить")
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Тестовый продукт").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Куплено: 0 из 1").fetchSemanticsNodes().isNotEmpty() }
+        if(compose.onAllNodesWithText("Тестовый продукт").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("shopping-products").performScrollToNode(hasText("Тестовый продукт"))
+        compose.onNodeWithText("Тестовый продукт").assertExists()
         capture("shopping-created")
     }
     @Test fun noteEditorAndRecipeImportDialog() {

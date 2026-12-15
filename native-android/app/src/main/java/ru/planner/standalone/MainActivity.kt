@@ -150,7 +150,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 }
                 else sectionState.SaveableStateProvider(selected) {
                     if (selected == 0) Plan(dao, birthdays, wide, request, consumeAdd)
-                    else if (selected == 1) Shopping(shopping, request, consumeAdd)
+                    else if (selected == 1) Shopping(shopping, request, consumeAdd, wide)
                     else if (selected == 2) NotesHome(notes, movies, wide, request, consumeAdd)
                     else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare, request, consumeAdd)
                     else CycleMenu(birthdays, settings, { selected = it }, request, consumeAdd)
