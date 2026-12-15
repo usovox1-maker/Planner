@@ -44,6 +44,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
     val lists by remember(shopping) { shopping.lists() }.collectAsStateWithLifecycle(emptyList())
+    var importDialog by rememberSaveable { mutableStateOf(false) }
+    var importUrl by rememberSaveable { mutableStateOf("") }
     var transfer by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
@@ -112,6 +114,34 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
         error = ""
         editing = true
     }
+    if (importDialog) AlertDialog(onDismissRequest = { if (!busy) importDialog = false },
+        title = { Text("Импорт рецепта") },
+        text = { Column {
+            OutlinedTextField(importUrl, { importUrl = it }, label = { Text("HTTPS-ссылка") }, modifier = Modifier.fillMaxWidth())
+            if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        } },
+        confirmButton = { TextButton(enabled = !busy && importUrl.startsWith("https://"), onClick = {
+            val url = importUrl.trim()
+            if (recipes.any { it.source.trimEnd('/') == url.trimEnd('/') }) {
+                error = "Рецепт с этой ссылкой уже сохранён"
+            } else {
+                busy = true
+                scope.launch {
+                    try {
+                        val result = withContext(Dispatchers.IO) { RecipeImporter.fetch(url) }
+                        val localPhoto = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.image) }.getOrDefault("") }
+                        open(null)
+                        title = result.title; ingredients = result.ingredients; steps = result.steps
+                        servings = result.servings; duration = result.duration; source = result.source; photo = localPhoto
+                        importDialog = false
+                        if (photo.isBlank()) error = "Выбери главное фото вручную"
+                    } catch (e: Exception) { error = "Не удалось извлечь рецепт. Проверь ссылку или добавь вручную." }
+                    finally { busy = false }
+                }
+            }
+        }) { Text("Импортировать") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { importDialog = false; error = "" }) { Text("Отмена") } })
     if (transfer) AlertDialog(onDismissRequest = { if (!busy) transfer = false },
         title = { Text("Добавить ингредиенты в покупки") },
         text = { LazyColumn {
@@ -142,7 +172,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепты", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
-            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новый рецепт") }; TextButton(onClick = { newGroup = true }) { Text("Новая группа") } }
+            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новый рецепт") }; TextButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }) { Text("Импорт по ссылке") }; TextButton(onClick = { newGroup = true }) { Text("Новая группа") } }
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все рецепты") }) }
             items(groups, key = { "group-" + it.id }) { group -> FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) }) }
             val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
