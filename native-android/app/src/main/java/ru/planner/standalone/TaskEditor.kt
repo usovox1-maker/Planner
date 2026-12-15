@@ -28,18 +28,21 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
         Column(Modifier.weight(1f).clickable(onClick = edit).padding(vertical = 8.dp)) {
             Text(task.title, style = MaterialTheme.typography.titleMedium)
             Text(listOf(task.time, TaskPriorities.label(task.priority)).filter { it.isNotBlank() }.joinToString(" · "), color = color)
+            if (task.seriesId.isNotBlank()) Text("Повторяющаяся задача", style = MaterialTheme.typography.labelSmall)
+            if (task.originalDay.isNotBlank() && task.originalDay != task.day) Text("Исходная дата: " + task.originalDay)
             if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
         }
     }
 }
 
 @Composable
-fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task) -> Unit) {
+fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task, String) -> Unit) {
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
     var description by rememberSaveable(task?.id) { mutableStateOf(task?.description.orEmpty()) }
     var date by rememberSaveable(task?.id) { mutableStateOf(task?.day ?: day) }
     var time by rememberSaveable(task?.id) { mutableStateOf(task?.time.orEmpty()) }
     var priority by rememberSaveable(task?.id) { mutableIntStateOf(task?.priority ?: 0) }
+    var rule by rememberSaveable { mutableStateOf("none") }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -51,6 +54,10 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
                 OutlinedTextField(date, { date = it }, enabled = !busy, label = { Text("Дата (ГГГГ-ММ-ДД)") })
                 OutlinedTextField(time, { time = it }, enabled = !busy, label = { Text("Время (ЧЧ:ММ, необязательно)") })
                 (0..3).forEach { value -> FilterChip(priority == value, { priority = value }, enabled = !busy, label = { Text(TaskPriorities.label(value)) }) }
+                if (task == null) {
+                    Text("Повторение")
+                    Recurrences.rules.forEach { (value, label) -> FilterChip(rule == value, { rule = value }, enabled = !busy, label = { Text(label) }) }
+                } else if (task.seriesId.isNotBlank()) Text("Изменяется только это повторение")
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
@@ -58,9 +65,9 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
                 val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
                 if (parsed == null || !TaskPriorities.validTime(time.trim())) error = "Проверь дату и время"
                 else {
-                    val saved = Task(task?.id ?: UUID.randomUUID().toString(), title.trim(), parsed.toString(), task?.completed ?: false, description, time.trim(), priority)
+                    val saved = Task(task?.id ?: UUID.randomUUID().toString(), title.trim(), parsed.toString(), task?.completed ?: false, description, time.trim(), priority, task?.seriesId.orEmpty(), task?.originalDay.orEmpty())
                     busy = true
-                    scope.launch { try { onSave(saved) } catch (e: Exception) { error = "Не удалось сохранить" } finally { busy = false } }
+                    scope.launch { try { onSave(saved, rule) } catch (e: Exception) { error = "Не удалось сохранить" } finally { busy = false } }
                 }
             }) { Text("Сохранить") }
         }, dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("Отмена") } })

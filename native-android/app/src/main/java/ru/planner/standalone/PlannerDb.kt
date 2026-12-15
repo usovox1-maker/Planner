@@ -5,7 +5,7 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tasks")
-data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0)
+data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0, @ColumnInfo(defaultValue = "''") val seriesId: String = "", @ColumnInfo(defaultValue = "''") val originalDay: String = "")
 
 @Dao
 interface TaskDao {
@@ -13,13 +13,33 @@ interface TaskDao {
     fun observe(day: String): Flow<List<Task>>
     @Query("SELECT * FROM tasks WHERE day BETWEEN :start AND :end ORDER BY day")
     fun observeRange(start: String, end: String): Flow<List<Task>>
+    @Query("SELECT * FROM task_series") suspend fun series(): List<TaskSeries>
+    @Insert suspend fun insertSeries(series: TaskSeries)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertOccurrences(tasks: List<Task>)
+    @Transaction suspend fun materialize(start: String, end: String) {
+        val from = java.time.LocalDate.parse(start)
+        val to = java.time.LocalDate.parse(end)
+        for (series in series()) {
+            insertOccurrences(Recurrences.between(series, from, to).map { date ->
+                Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString())
+            })
+        }
+    }
+    @Transaction suspend fun createRecurring(task: Task, rule: String) {
+        val series = TaskSeries(task.id, task.title, task.description, task.time, task.priority, task.day, rule)
+        insertSeries(series)
+        materialize(task.day, task.day)
+    }
+    @Query("SELECT * FROM tasks WHERE completed = 0 AND day < :today ORDER BY day") fun overdue(today: String): Flow<List<Task>>
+    @Query("UPDATE tasks SET originalDay = CASE WHEN originalDay = '' THEN day ELSE originalDay END, day = :today WHERE completed = 0 AND day < :today AND seriesId = ''")
+    suspend fun moveOverdue(today: String): Int
     @Update suspend fun update(task: Task)
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(task: Task)
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class], version = 10, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class], version = 11, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
@@ -74,6 +94,12 @@ abstract class PlannerDb : RoomDatabase() {
                     db.execSQL("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
                     db.execSQL("ALTER TABLE tasks ADD COLUMN time TEXT NOT NULL DEFAULT ''")
                     db.execSQL("ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+                }
+            }, object : androidx.room.migration.Migration(10, 11) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN seriesId TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN originalDay TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS task_series (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, time TEXT NOT NULL, priority INTEGER NOT NULL, start TEXT NOT NULL, rule TEXT NOT NULL)")
                 }
             }).build().also { instance = it }
         }

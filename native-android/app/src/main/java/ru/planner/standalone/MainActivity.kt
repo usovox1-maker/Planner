@@ -90,10 +90,24 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
     val calendar: @Composable () -> Unit = {
         PlanCalendar(displayed, LocalDate.parse(day), monthTasks, people, { month = it.toString() }, { day = it.toString() })
     }
+    val today = LocalDate.now().toString()
+    val overdue by remember(today) { dao.overdue(today) }.collectAsStateWithLifecycle(emptyList())
+    var maintenanceError by remember { mutableStateOf(false) }
+    LaunchedEffect(month, day) {
+        try {
+            dao.materialize(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString())
+            dao.materialize(day, day)
+            maintenanceError = false
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { maintenanceError = true }
+    }
     val editTask = tasks.firstOrNull { it.id == editingId }
     if (editingId == "" || editTask != null) {
-        TaskEditor(editTask, day, onCancel = { editingId = null }, onSave = { task ->
-            if (editTask == null) dao.insert(task) else dao.update(task)
+        TaskEditor(editTask, day, onCancel = { editingId = null }, onSave = { task, rule ->
+            if (editTask != null) dao.update(task) else if (rule == "none") dao.insert(task) else {
+                dao.createRecurring(task, rule)
+                dao.materialize(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString())
+            }
             editingId = null
         })
     }
@@ -109,6 +123,11 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
             people.filter { BirthdayDates.occurrence(it, LocalDate.parse(day).year).toString() == day }.forEach { Text("День рождения: " + it.name, color = MaterialTheme.colorScheme.primary) }
             Text(if (tasks.isEmpty()) "Нет задач" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}")
             LinearProgressIndicator(progress = { if (tasks.isEmpty()) 0f else tasks.count { it.completed }.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
+            if (maintenanceError) Text("Не удалось обновить повторения", color = MaterialTheme.colorScheme.error)
+            if (day == today && overdue.isNotEmpty()) {
+                Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { scope.launch { try { dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
+            }
             Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Приоритет:", Modifier.padding(top = 12.dp))
@@ -126,6 +145,12 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tasks.filter { !it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
                 TaskRow(task, { scope.launch { dao.complete(task.id, it) } }, { editingId = task.id })
+            }
+            if (day == today && overdue.isNotEmpty()) {
+                item { Text("Просроченные", color = MaterialTheme.colorScheme.error) }
+                items(overdue, key = { "overdue:" + it.id }) { task ->
+                    TextButton(onClick = { day = task.day }) { Text(task.day + " · " + task.title) }
+                }
             }
             item { TextButton(onClick = { showDone = !showDone }) { Text("Выполненные (${tasks.count { it.completed }})") } }
             if (showDone) items(tasks.filter { it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }, key = { it.id }) { task ->
