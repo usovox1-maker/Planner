@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) receive(intent) else sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty()
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), sharedUrl) { sharedUrl = "" } }
+        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), sharedUrl) { sharedUrl = "" } }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("sharedUrl", sharedUrl)
@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
 
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
-fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, sharedUrl: String, consumeShare: () -> Unit) {
+fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, sharedUrl: String, consumeShare: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
@@ -63,7 +63,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 sectionState.SaveableStateProvider(selected) {
                     if (selected == 0) Plan(dao, wide)
                     else if (selected == 1) Shopping(shopping)
-                    else if (selected == 2) Notes(notes, wide)
+                    else if (selected == 2) NotesHome(notes, movies, wide)
                     else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare)
                     else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
                 }

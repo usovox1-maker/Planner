@@ -16,12 +16,13 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class], version = 6, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class], version = 7, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
     abstract fun notes(): NoteDao
     abstract fun recipes(): RecipeDao
+    abstract fun movies(): MovieDao
     companion object {
         @Volatile private var instance: PlannerDb? = null
         fun get(context: Context): PlannerDb = instance ?: synchronized(this) {
@@ -51,6 +52,10 @@ abstract class PlannerDb : RoomDatabase() {
                     db.execSQL("CREATE TABLE IF NOT EXISTS recipe_groups (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
                     db.execSQL("CREATE TABLE IF NOT EXISTS recipes (id TEXT NOT NULL PRIMARY KEY, groupId TEXT, title TEXT NOT NULL, ingredients TEXT NOT NULL, steps TEXT NOT NULL, servings TEXT NOT NULL, duration TEXT NOT NULL, photo TEXT NOT NULL, source TEXT NOT NULL, FOREIGN KEY(groupId) REFERENCES recipe_groups(id) ON DELETE SET NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_recipes_groupId ON recipes(groupId)")
+                }
+            }, object : androidx.room.migration.Migration(6, 7) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS movies (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, year TEXT NOT NULL, genre TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL, rating INTEGER NOT NULL, comment TEXT NOT NULL, source TEXT NOT NULL, watchedAt TEXT NOT NULL)")
                 }
             }).build().also { instance = it }
         }

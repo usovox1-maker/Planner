@@ -195,8 +195,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепт", style = MaterialTheme.typography.titleLarge); if (sharedUrl.isNotBlank()) Text("Получена ссылка. Сохрани текущий рецепт, чтобы открыть импорт.") }
             item {
-                val bitmap by produceState<android.graphics.Bitmap?>(null, photo) {
-                    value = withContext(Dispatchers.IO) {
+                var bitmap by remember(photo) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                LaunchedEffect(photo) {
+                    bitmap = withContext(Dispatchers.IO) {
                         if (photo.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "recipe_photos"), photo).path, BitmapFactory.Options().apply { inSampleSize = 4 })
                     }
                 }
