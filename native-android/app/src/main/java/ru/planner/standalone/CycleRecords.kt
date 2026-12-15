@@ -31,13 +31,13 @@ internal data class CycleEntry(val date: String, val bleeding: String, val sympt
 
 internal class CycleVault(context: Context) {
     private val database = PlannerDb.get(context)
-    private fun stored() = database.openHelper.writableDatabase.query("SELECT encrypted FROM private_cycle_data WHERE id = 1").use { if (it.moveToFirst()) it.getBlob(0) else null }
+    private fun stored(id: Int = 1) = database.openHelper.writableDatabase.query("SELECT encrypted FROM private_cycle_data WHERE id = ?", arrayOf(id)).use { if (it.moveToFirst()) it.getBlob(0) else null }
     private val file = AtomicFile(File(context.filesDir, "cycle_records.enc"))
     private val alias = "planner_cycle_records_v1"
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        check(!file.baseFile.exists() && stored() == null)
+        check(!file.baseFile.exists() && stored() == null && stored(2) == null)
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
@@ -88,24 +88,60 @@ internal class CycleVault(context: Context) {
         if (stored() != null) file.delete()
         Unit
     }
-    private fun write(entries: List<CycleEntry>) {
-        val array = JSONArray()
-        entries.forEach { array.put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt)) }
+    fun options(): CycleOptions = synchronized(lock) {
+        val bytes = stored(2) ?: return@synchronized CycleOptions()
+        val plain = decrypt(bytes)
+        try { CycleOptions.fromJson(JSONObject(plain.toString(Charsets.UTF_8))) } finally { plain.fill(0) }
+    }
+    fun saveOptions(options: CycleOptions) = synchronized(lock) { encryptWrite(2,options.json().toString()) }
+    fun clearAll() = synchronized(lock) {
+        database.openHelper.writableDatabase.execSQL("DELETE FROM private_cycle_data")
+        file.delete()
+    }
+    private fun decrypt(bytes: ByteArray): ByteArray {
+        require(bytes.size >= 29 && bytes[0] == 1.toByte())
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(1,13)))
+        return cipher.doFinal(bytes.copyOfRange(13,bytes.size))
+    }
+    private fun encryptWrite(id: Int, value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         require(cipher.iv.size == 12)
-        val plain = array.toString().toByteArray(Charsets.UTF_8)
+        val plain = value.toByteArray(Charsets.UTF_8)
         val encrypted = try { cipher.doFinal(plain) } finally { plain.fill(0) }
-        database.openHelper.writableDatabase.execSQL("INSERT OR REPLACE INTO private_cycle_data(id, encrypted) VALUES (1, ?)", arrayOf(byteArrayOf(1) + cipher.iv + encrypted))
+        database.openHelper.writableDatabase.execSQL("INSERT OR REPLACE INTO private_cycle_data(id, encrypted) VALUES (?, ?)", arrayOf(id, byteArrayOf(1) + cipher.iv + encrypted))
     }
+    private fun write(entries: List<CycleEntry>) {
+        val array = JSONArray()
+        entries.forEach { array.put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt)) }
+        encryptWrite(1,array.toString())
+    }
+
+}
+
+// Explicit user opt-in only; callers outside the secure section receive neutral dates, never records.
+internal data class CycleProjection(val dates:Set<LocalDate> = emptySet(),val remind:Boolean=false)
+internal fun cycleProjection(context:Context,today:LocalDate):CycleProjection {
+    if(!CycleSecurity(context).configured)return CycleProjection()
+    val vault=CycleVault(context)
+    val options=vault.options()
+    if(!options.showPlan && options.reminder<0)return CycleProjection()
+    val estimate=CycleStats.estimate(vault.read(),options,today)
+    val next=estimate.next?:return CycleProjection()
+    val dates=if(options.showPlan && !next.isBefore(today.minusDays(options.duration.toLong()))) (0 until estimate.duration).map{next.plusDays(it.toLong())}.toSet() else emptySet()
+    val remind=options.reminder>=0 && !today.isBefore(next.minusDays(options.reminder.toLong())) && !today.isAfter(next)
+    return CycleProjection(dates,remind)
 }
 
 @Composable
-fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = false) {
+fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = false, close: () -> Unit = {}, changePin: () -> Unit = {}, resetPin: () -> Unit = {}) {
     val context = LocalContext.current
     val vault = remember { CycleVault(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf(emptyList<CycleEntry>()) }
+    var options by remember { mutableStateOf(CycleOptions()) }
+    var optionsOpen by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(java.time.YearMonth.now()) }
     var bleeding by remember { mutableStateOf("Нет") }
@@ -124,7 +160,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         bleeding = entry?.bleeding ?: "Нет"; symptoms = entry?.symptoms.orEmpty(); note = entry?.note.orEmpty()
     }
     LaunchedEffect(vault) {
-        try { entries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()); vault.read() }; select(date, entries); ready = true }
+        try { entries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()); vault.read() }; options = withContext(Dispatchers.IO) { vault.options() }; select(date, entries); ready = true }
         catch (e: Exception) { error = "Не удалось открыть защищённые записи" }
     }
     if (trashOpen) {
@@ -162,25 +198,68 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         }
         return
     }
-    val calendar: @Composable () -> Unit = {
-        CycleCalendar(month, date, entries, ready && !busy, { month = it }, { select(it, entries) })
+    val today = LocalDate.now()
+    val estimate = remember(entries, options, today) { CycleStats.estimate(entries, options, today) }
+    if (optionsOpen) CycleSettingsDialog(options,estimate,{optionsOpen=false},{
+        val updated=it
+        busy=true
+        scope.launch {
+            try { withContext(Dispatchers.IO){vault.saveOptions(updated)}; options=updated; optionsOpen=false }
+            catch(e:Exception){error="Не удалось сохранить настройки"}
+            finally{busy=false}
+        }
+    }, {optionsOpen=false;changePin()}, {optionsOpen=false;resetPin()},busy)
+    val summary: @Composable () -> Unit = {
+        PlannerCard {
+            Text("Сводка",style=MaterialTheme.typography.titleLarge)
+            Text("Сегодня",style=MaterialTheme.typography.labelLarge)
+            val start=estimate.start
+            val markedToday=entries.any{it.date==today.toString()&&it.bleeding!="Нет"}
+            Text(if(start==null) "Отметьте первый день месячных" else "День цикла " + (java.time.temporal.ChronoUnit.DAYS.between(start,today)+1) + if(markedToday) ", месячные" else "",style=MaterialTheme.typography.titleMedium)
+            Text("Следующие",style=MaterialTheme.typography.labelLarge)
+            val next=estimate.next
+            Text(if(next==null) "Пока нет данных" else if(next<today) "Ожидаемая дата прошла — отметьте новый цикл" else "Примерно " + cycleDate(next) + ", через " + java.time.temporal.ChronoUnit.DAYS.between(today,next) + " дн.",style=MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Column(Modifier.weight(1f)){Text("Средний цикл");Text("${estimate.length} дней",style=MaterialTheme.typography.titleLarge)}
+                Column(Modifier.weight(1f)){Text("Месячные");Text("${estimate.duration} дней",style=MaterialTheme.typography.titleLarge)}
+            }
+            OutlinedButton(onClick={optionsOpen=true},enabled=ready&&!busy,modifier=Modifier.fillMaxWidth()){Text("Настройки")}
+            OutlinedButton(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Закрыть раздел")}
+        }
     }
-    val editor: @Composable (Modifier) -> Unit = { pane ->
-    LazyColumn(pane, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
+    val calendar: @Composable () -> Unit = {
+        CycleCalendar(month,date,entries,estimate,ready&&!busy,{month=it},{select(it,entries)})
+    }
+    val history: @Composable () -> Unit = {
+        PlannerCard {
+            Text("История циклов",style=MaterialTheme.typography.titleLarge)
+            if(estimate.runs.isEmpty()) Text("Пока нет отмеченных дней")
+            estimate.runs.asReversed().forEach { run ->
+                val index=estimate.runs.indexOf(run)
+                Text(cycleDate(run.first())+" — "+cycleDate(run.last()),style=MaterialTheme.typography.titleMedium)
+                val interval=estimate.runs.getOrNull(index+1)?.let { java.time.temporal.ChronoUnit.DAYS.between(run.first(),it.first()) }
+                Text("Месячные: ${run.size} дн. "+if(interval==null)"Последний отмеченный цикл." else "Цикл: $interval дн.")
+                if(index>0) HorizontalDivider()
+            }
+        }
+    }
+    val editor: @Composable () -> Unit = {
+    PlannerCard {
+        Text("Запись за день",style=MaterialTheme.typography.titleLarge)
+        run {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = ready && !busy, onClick = { select(date.minusDays(1), entries) }) { Text("‹") }
-                Text(date.toString(), modifier = Modifier.padding(top = 12.dp))
+                Text(cycleDate(date), modifier = Modifier.weight(1f).padding(top = 12.dp))
                 OutlinedButton(enabled = ready && !busy, onClick = { select(date.plusDays(1), entries) }) { Text("›") }
             }
         }
-        item { Text("Менструация", style = MaterialTheme.typography.titleMedium) }
-        items(listOf("Нет", "Слабая", "Средняя", "Обильная")) { value ->
+        run { Text("Менструация", style = MaterialTheme.typography.titleMedium) }
+        listOf("Нет", "Слабая", "Средняя", "Обильная").forEach { value ->
             FilterChip(bleeding == value, { bleeding = value }, enabled = ready && !busy, label = { Text(value) })
         }
-        item { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { PrivateVoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
-        item { OutlinedTextField(note, { note = it }, trailingIcon = { PrivateVoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
-        item {
+        run { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { PrivateVoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
+        run { OutlinedTextField(note, { note = it }, trailingIcon = { PrivateVoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
+        run {
             Button(enabled = ready && !busy, onClick = {
                 val entry = CycleEntry(date.toString(), bleeding, symptoms, note)
                 busy = true
@@ -194,7 +273,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
             }) { Text("Сохранить день") }
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         }
-        item {
+        run {
             TextButton(enabled = ready && !busy, onClick = { trashOpen = true }) { Text("Защищённая корзина") }
             if (entries.any { it.date == date.toString() }) TextButton(enabled = ready && !busy, onClick = {
                 val selected = date.toString()
@@ -206,21 +285,14 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
                 }
             }) { Text("В корзину") }
         }
-        item { Text("История", style = MaterialTheme.typography.titleLarge) }
-        items(entries.sortedByDescending { it.date }, key = { it.date }) { entry ->
-            TextButton(enabled = !busy, onClick = { select(LocalDate.parse(entry.date), entries) }) { Text(entry.date + " · " + entry.bleeding) }
-        }
     }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) { calendar() }
-            editor(Modifier.weight(1f))
-        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            var expanded by remember { mutableStateOf(false) }
-            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Свернуть календарь" else "Показать календарь") }
-            if (expanded) Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { calendar() }
-            editor(Modifier.weight(1f))
+        if (maxWidth >= 540.dp) Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){summary();calendar();history()}
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){editor()}
+        } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            summary(); calendar(); history(); editor()
         }
     }
 }

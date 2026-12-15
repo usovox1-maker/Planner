@@ -91,6 +91,19 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         }
     }
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    var cycleDots by remember { mutableStateOf(emptySet<LocalDate>()) }
+    var remindedDate by remember { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(selected) {
+        if(selected != 4) {
+            val today=LocalDate.now()
+            val projection=withContext(Dispatchers.IO){runCatching{cycleProjection(context.applicationContext,today)}.getOrDefault(CycleProjection())}
+            cycleDots=projection.dates
+            if(projection.remind && remindedDate!=today){
+                remindedDate=today
+                android.widget.Toast.makeText(context,"Проверьте личный календарь",android.widget.Toast.LENGTH_LONG).show()
+            }
+        } else cycleDots=emptySet()
+    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) { selected = 3; searchOpen = false } }
     var addMenu by remember { mutableStateOf(false) }
@@ -164,7 +177,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     searchOpen = false; selected = when(section) { "План" -> 0; "Покупки" -> 1; "Заметки", "Фильмы" -> 2; "Рецепты" -> 3; else -> 4 }; request = when(section) { "Фильмы" -> "show-movies"; "Заметки" -> "show-notes"; "Дни рождения" -> "show-birthdays"; else -> "" }
                 }
                 else sectionState.SaveableStateProvider(selected) {
-                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, dark, request, consumeAdd, { addMenu = true })
+                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, dark, request, consumeAdd, { addMenu = true },cycleDots)
                     else if (selected == 1) Shopping(shopping, request, consumeAdd, contentWide)
                     else if (selected == 2) NotesHome(notes, movies, contentWide, request, consumeAdd)
                     else if (selected == 3) Recipes(recipes, shopping, contentWide, sharedUrl, consumeShare, request, consumeAdd)
@@ -180,7 +193,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWide: Boolean, dark: Boolean, request: String, consumeAdd: () -> Unit, addMenu: () -> Unit) {
+private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWide: Boolean, dark: Boolean, request: String, consumeAdd: () -> Unit, addMenu: () -> Unit, cycleDots:Set<LocalDate>) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(request) { if (request == "task") { if (editingId == null) editingId = ""; consumeAdd() } }
@@ -198,7 +211,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     val monthTasks by remember(month) { dao.observeRange(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString()) }.collectAsStateWithLifecycle(emptyList())
     LaunchedEffect(day) { month = day.substring(0,7) }
     val calendar: @Composable () -> Unit = {
-        PlanCalendar(displayed, LocalDate.parse(day), monthTasks, people, { month = it.toString() }, { day = it.toString() })
+        PlanCalendar(displayed, LocalDate.parse(day), monthTasks, people, { month = it.toString() }, { day = it.toString() },cycleDots)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("plan_settings", android.content.Context.MODE_PRIVATE) }

@@ -45,4 +45,17 @@ internal class CycleSecurity(context: Context) {
         check(prefs.edit().putInt("attempts", attempts).putLong("until", if (wait == 0L) 0L else System.currentTimeMillis() + wait * 1000).commit())
         return valid
     }
+    @Synchronized fun changePin(old: String, replacement: String): Boolean {
+        require(replacement.length in 6..12 && replacement.all { it in '0'..'9' })
+        if (!verify(old)) return false
+        val salt=ByteArray(32).also { SecureRandom().nextBytes(it) }
+        check(prefs.edit().putString("salt",encode(salt)).putString("verifier",encode(verifier(replacement,salt))).putInt("attempts",0).putLong("until",0).commit())
+        return true
+    }
+    @Synchronized fun resetPinAndData(pin:String, clearData:()->Unit):Boolean {
+        if (!verify(pin)) return false
+        clearData()
+        check(prefs.edit().clear().commit())
+        return true
+    }
 }

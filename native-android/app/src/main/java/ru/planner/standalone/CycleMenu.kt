@@ -74,9 +74,35 @@ private fun CycleGate(back: () -> Unit, trashInitiallyOpen: Boolean = false) {
     var prompt by remember { mutableStateOf<BiometricPrompt?>(null) }
     val available = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     var generation by remember { mutableIntStateOf(0) }
+    var securityDialog by remember { mutableStateOf("") }
+    var oldPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var repeatPin by remember { mutableStateOf("") }
+    var dialogError by remember { mutableStateOf("") }
+    fun openSecurityDialog(action:String){oldPin="";newPin="";repeatPin="";dialogError="";securityDialog=action}
+    if(securityDialog.isNotEmpty() && unlocked) AlertDialog(onDismissRequest={if(!busy)securityDialog=""},title={Text(if(securityDialog=="reset")"Сбросить код и данные цикла?" else "Сменить код")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(securityDialog=="reset")Text("Все записи и настройки защищённого раздела будут удалены безвозвратно. Другие разделы не изменятся.")
+            OutlinedTextField(oldPin,{oldPin=it.filter{c->c in '0'..'9'}.take(12)},label={Text("Текущий PIN")},enabled=!busy,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword))
+            if(securityDialog=="change"){
+                OutlinedTextField(newPin,{newPin=it.filter{c->c in '0'..'9'}.take(12)},label={Text("Новый PIN")},enabled=!busy,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword))
+                OutlinedTextField(repeatPin,{repeatPin=it.filter{c->c in '0'..'9'}.take(12)},label={Text("Повторите новый PIN")},enabled=!busy,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword))
+            }
+            if(dialogError.isNotBlank())Text(dialogError,color=MaterialTheme.colorScheme.error)
+        }
+    },confirmButton={TextButton(enabled=!busy&&oldPin.length>=6&&(securityDialog=="reset"||(newPin.length>=6&&newPin==repeatPin)),onClick={
+        val action=securityDialog;val old=oldPin;val replacement=newPin;busy=true;oldPin="";newPin="";repeatPin=""
+        scope.launch {
+            try {
+                val result=withContext(Dispatchers.IO){if(action=="reset")security.resetPinAndData(old){CycleVault(context).clearAll()} else security.changePin(old,replacement)}
+                if(result){securityDialog="";if(action=="reset"){configured=false;unlocked=false;pinVerified=false;biometricEnabled=false}}
+                else dialogError="Неверный код или временная блокировка"
+            } catch(e:Exception){dialogError="Не удалось выполнить операцию"}finally{busy=false}
+        }
+    }){Text(if(securityDialog=="reset")"Удалить данные" else "Сохранить",color=if(securityDialog=="reset")MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)}},dismissButton={TextButton(enabled=!busy,onClick={securityDialog=""}){Text("Отмена")}})
     DisposableEffect(owner, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { generation++; unlocked = false; pinVerified = false; pin = ""; confirmation = ""; prompt?.cancelAuthentication() }
+            if (event == Lifecycle.Event.ON_STOP) { generation++; unlocked = false; pinVerified = false; pin = ""; confirmation = ""; securityDialog=""; oldPin=""; newPin=""; repeatPin=""; prompt?.cancelAuthentication() }
         }
         owner.lifecycle.addObserver(observer)
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -117,7 +143,7 @@ private fun CycleGate(back: () -> Unit, trashInitiallyOpen: Boolean = false) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Цикл", style = MaterialTheme.typography.headlineLarge)
         if (unlocked) {
-            CycleRecords(Modifier.weight(1f), trashInitiallyOpen)
+            CycleRecords(Modifier.weight(1f),trashInitiallyOpen,{unlocked=false;pinVerified=false;back()},{openSecurityDialog("change")},{openSecurityDialog("reset")})
             if (pinVerified) Row {
                 Text("Биометрический вход", Modifier.weight(1f))
                 Switch(checked = biometricEnabled, enabled = !busy && (available || biometricEnabled), onCheckedChange = {
@@ -127,7 +153,7 @@ private fun CycleGate(back: () -> Unit, trashInitiallyOpen: Boolean = false) {
                     }
                 })
             }
-            Button(onClick = { unlocked = false; pinVerified = false }) { Text("Заблокировать") }
+
         } else {
             Text(if (configured) "Введи PIN-код" else "Создай PIN-код из 6–12 цифр")
             OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("PIN-код") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))

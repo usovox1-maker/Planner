@@ -58,6 +58,7 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
             val configured = CycleSecurity(context).configured
             require(!configured || privateAuthorized)
             val privateEntries = if (configured) CycleVault(context).backupEntries() else emptyList()
+            if(configured) root.put("cycleOptions",CycleVault(context).options().json())
             root.put("cycle", JSONArray().apply { privateEntries.forEach {
                 put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt))
             } })
@@ -192,7 +193,8 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
         require(privateEntries.map { it.date }.distinct().size == privateEntries.size)
         val configured = CycleSecurity(context).configured
         require(!configured || privateAuthorized)
-        if (privateEntries.isNotEmpty() && !configured) throw BackupNeedsPin()
+        val cycleOptions = root.optJSONObject("cycleOptions")?.let { CycleOptions.fromJson(it) }
+        if ((privateEntries.isNotEmpty() || cycleOptions != null) && !configured) throw BackupNeedsPin()
         val newFiles = mutableListOf<File>()
         val mapped = mutableMapOf<String, String>()
         var committed = false
@@ -247,7 +249,11 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                         sql.insert(table, if (merge) SQLiteDatabase.CONFLICT_IGNORE else SQLiteDatabase.CONFLICT_ABORT, values)
                     }
                 }
-                if (configured) CycleVault(context).restoreBackup(privateEntries, merge)
+                if (configured) {
+                    val vault=CycleVault(context)
+                    vault.restoreBackup(privateEntries, merge)
+                    if(!merge && cycleOptions!=null) vault.saveOptions(cycleOptions)
+                }
                 if (!merge && preferences != null) BackupPreferences.schedule(sql, preferences)
                 val written = newFiles.map { MediaCleanup.Photo(it.parentFile?.name.orEmpty(), it.name) }.toSet()
                 removed = (before + written) - MediaCleanup.references(sql)
