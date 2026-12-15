@@ -5,6 +5,8 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,18 +30,22 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(request) { if (request == "birthday") { settingsOpen = false; opened = false; birthdayOpen = true } }
     var trashOpen by remember { mutableStateOf(false) }
-    if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash()) { trashOpen = false }
+    var backupOpen by remember { mutableStateOf(false) }
+    if (backupOpen) BackupScreen { backupOpen = false }
+    else if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash()) { trashOpen = false }
     else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
     else if (opened) CycleGate { opened = false }
-    else Column(Modifier.fillMaxSize()) {
+    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Меню", style = MaterialTheme.typography.headlineLarge)
+        OutlinedButton(onClick = { backupOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Резервная копия") }
         OutlinedButton(onClick = { trashOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Корзина") }
         OutlinedButton(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки оформления") }
         settings.order.filter { it in settings.hidden }.forEach { index ->
             OutlinedButton(onClick = { navigate(index) }, modifier = Modifier.fillMaxWidth()) { Text(AppearanceSettings.names[index]) }
         }
         OutlinedButton(onClick = { birthdayOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Дни рождения") }
+        UpdateCheck()
         OutlinedButton(onClick = { opened = true }, modifier = Modifier.fillMaxWidth()) { Text("Цикл · защищённый раздел") }
     }
 }

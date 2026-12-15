@@ -28,12 +28,14 @@ import kotlinx.coroutines.withContext
 internal data class CycleEntry(val date: String, val bleeding: String, val symptoms: String, val note: String, val deletedAt: Long = 0)
 
 internal class CycleVault(context: Context) {
+    private val database = PlannerDb.get(context)
+    private fun stored() = database.openHelper.writableDatabase.query("SELECT encrypted FROM private_cycle_data WHERE id = 1").use { if (it.moveToFirst()) it.getBlob(0) else null }
     private val file = AtomicFile(File(context.filesDir, "cycle_records.enc"))
     private val alias = "planner_cycle_records_v1"
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        check(!file.baseFile.exists())
+        check(!file.baseFile.exists() && stored() == null)
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
@@ -42,8 +44,7 @@ internal class CycleVault(context: Context) {
     companion object { private val lock = Any() }
     fun read(): List<CycleEntry> = synchronized(lock) { readAll().filter { it.deletedAt == 0L } }
     private fun readAll(): List<CycleEntry> {
-        if (!file.baseFile.exists()) return emptyList()
-        val bytes = file.readFully()
+        val bytes = stored() ?: if (file.baseFile.exists()) file.readFully() else return emptyList()
         require(bytes.size >= 29 && bytes[0] == 1.toByte())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
@@ -58,7 +59,7 @@ internal class CycleVault(context: Context) {
     }
     fun save(entry: CycleEntry) = synchronized(lock) {
         require(readAll().none { it.date == entry.date && it.deletedAt > 0 }) { "Restore or remove trashed date first" }
-        write(readAll().filterNot { it.date == entry.date } + entry)
+        write(readAll().filterNot { it.date == entry.date } + entry); removeLegacyAfterCommit()
     }
     fun trashed(now: Long): List<CycleEntry> = synchronized(lock) {
         val all = readAll()
@@ -75,6 +76,16 @@ internal class CycleVault(context: Context) {
     fun purge(date: String) = synchronized(lock) {
         write(readAll().filterNot { it.date == date && it.deletedAt > 0 })
     }
+    // Called only after successful PIN authorization by BackupScreen.
+    fun backupEntries(): List<CycleEntry> = synchronized(lock) { readAll() }
+    fun restoreBackup(entries: List<CycleEntry>, merge: Boolean) = synchronized(lock) {
+        val combined = if (merge) (entries + readAll()).associateBy { it.date }.values.toList() else entries
+        write(combined)
+    }
+    fun removeLegacyAfterCommit(): Unit = synchronized(lock) {
+        if (stored() != null) file.delete()
+        Unit
+    }
     private fun write(entries: List<CycleEntry>) {
         val array = JSONArray()
         entries.forEach { array.put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt)) }
@@ -83,9 +94,7 @@ internal class CycleVault(context: Context) {
         require(cipher.iv.size == 12)
         val plain = array.toString().toByteArray(Charsets.UTF_8)
         val encrypted = try { cipher.doFinal(plain) } finally { plain.fill(0) }
-        val stream = file.startWrite()
-        try { stream.write(byteArrayOf(1) + cipher.iv + encrypted); file.finishWrite(stream) }
-        catch (e: Exception) { file.failWrite(stream); throw e }
+        database.openHelper.writableDatabase.execSQL("INSERT OR REPLACE INTO private_cycle_data(id, encrypted) VALUES (1, ?)", arrayOf(byteArrayOf(1) + cipher.iv + encrypted))
     }
 }
 
@@ -167,8 +176,8 @@ fun CycleRecords(modifier: Modifier = Modifier) {
         items(listOf("Нет", "Слабая", "Средняя", "Обильная")) { value ->
             FilterChip(bleeding == value, { bleeding = value }, enabled = ready && !busy, label = { Text(value) })
         }
-        item { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { VoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
-        item { OutlinedTextField(note, { note = it }, trailingIcon = { VoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
+        item { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { PrivateVoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
+        item { OutlinedTextField(note, { note = it }, trailingIcon = { PrivateVoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
         item {
             Button(enabled = ready && !busy, onClick = {
                 val entry = CycleEntry(date.toString(), bleeding, symptoms, note)

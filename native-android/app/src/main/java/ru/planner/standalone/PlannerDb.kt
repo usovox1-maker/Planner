@@ -64,7 +64,10 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id AND deletedAt = 0")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class], version = 14, exportSchema = false)
+@Entity(tableName = "private_cycle_data")
+data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
+
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class], version = 15, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
@@ -140,6 +143,10 @@ abstract class PlannerDb : RoomDatabase() {
                     for (table in listOf("tasks", "shopping_lists", "shopping_items", "note_folders", "recipe_groups", "recipes", "movies", "birthdays")) {
                         db.execSQL("ALTER TABLE $table ADD COLUMN deletedAt INTEGER NOT NULL DEFAULT 0")
                     }
+                }
+            }, object : androidx.room.migration.Migration(14, 15) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS private_cycle_data (id INTEGER NOT NULL PRIMARY KEY, encrypted BLOB NOT NULL)")
                 }
             }).build().also { instance = it }
         }

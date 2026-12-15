@@ -7,6 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -58,8 +61,8 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     val dark = when (settings.theme) { "light" -> false; "dark" -> true; else -> systemDark }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val adjusted = androidx.compose.ui.unit.Density(density.density, if (settings.scale == 0) density.fontScale else settings.scale / 100f)
-    val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
-    else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
+    val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), primaryContainer = Color(0xFF40594B), onPrimaryContainer = Color(0xFFF0F5EB), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
+    else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), primaryContainer = Color(0xFFCBDDC3), onPrimaryContainer = Color(0xFF254B32), surface = Color.White, onSurface = Color(0xFF254B32))
     var selected by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) selected = 3 }
     var addMenu by remember { mutableStateOf(false) }
@@ -85,7 +88,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         }, bottomBar = {
             NavigationBar { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
                 val name = sections[i]
-                NavigationBarItem(selected = selected == i, onClick = { selected = i }, icon = { Text(listOf("✓", "▤", "≡", "◇", "⋯")[i]) }, label = { Text(name) })
+                NavigationBarItem(alwaysShowLabel = true, selected = selected == i, onClick = { selected = i }, icon = { Text(listOf("✓", "▤", "≡", "◇", "⋯")[i]) }, label = { Text(name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
             } }
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
@@ -223,8 +226,14 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
             }
         }
     }
+    val planScroll = rememberLazyListState()
     val list: @Composable () -> Unit = {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = planScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!wide) item(key = "calendar") {
+                TextButton(onClick = { calendarOpen = !calendarOpen }) { Text(if (calendarOpen) "Свернуть календарь" else "Показать календарь") }
+                if (calendarOpen) calendar()
+            }
+            item(key = "header") { header() }
             items(tasks.filter { !it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
                 TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
             }
@@ -241,10 +250,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
         }
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f)) { calendar() }; Column(Modifier.weight(1f)) { header(); Box(Modifier.weight(1f)) { list() } }
-    } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = { calendarOpen = !calendarOpen }) { Text(if (calendarOpen) "Свернуть календарь" else "Показать календарь") }
-        if (calendarOpen) calendar()
-        header(); Box(Modifier.weight(1f)) { list() }
-    }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { calendar() }
+        Box(Modifier.weight(1f)) { list() }
+    } else list()
 }
