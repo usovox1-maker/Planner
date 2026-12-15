@@ -65,7 +65,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) NotesHome(notes, movies, wide)
                     else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare)
-                    else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
+                    else CycleMenu()
                 }
             }
         }
