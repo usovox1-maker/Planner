@@ -16,7 +16,7 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class], version = 3, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class], version = 4, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
@@ -32,6 +32,11 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(2, 3) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS product_categories (name TEXT NOT NULL PRIMARY KEY, category TEXT NOT NULL)")
+                }
+            }, object : androidx.room.migration.Migration(3, 4) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS purchase_history (itemId TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, title TEXT NOT NULL, quantity TEXT NOT NULL, unit TEXT NOT NULL, category TEXT NOT NULL, purchasedAt INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_history_name ON purchase_history(name)")
                 }
             }).build().also { instance = it }
         }

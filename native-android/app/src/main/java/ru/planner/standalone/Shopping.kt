@@ -27,6 +27,9 @@ data class ShoppingItem(@PrimaryKey val id: String, val listId: String, val titl
 @Entity(tableName = "product_categories")
 data class ProductCategory(@PrimaryKey val name: String, val category: String)
 
+@Entity(tableName = "purchase_history", indices = [Index("name")])
+data class PurchaseHistory(@PrimaryKey val itemId: String, val name: String, val title: String, val quantity: String, val unit: String, val category: String, val purchasedAt: Long)
+
 @Dao
 interface ShoppingDao {
     @Query("SELECT * FROM shopping_lists ORDER BY title")
@@ -53,6 +56,24 @@ interface ShoppingDao {
     }
     @Query("UPDATE shopping_items SET bought = :bought WHERE id = :id")
     suspend fun mark(id: String, bought: Boolean)
+    @Query("SELECT * FROM shopping_items WHERE id = :id")
+    suspend fun findItem(id: String): ShoppingItem?
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun recordPurchase(entry: PurchaseHistory)
+    @Query("DELETE FROM purchase_history WHERE itemId = :id")
+    suspend fun undoPurchase(id: String)
+    @Query("SELECT * FROM purchase_history ORDER BY purchasedAt DESC, itemId")
+    fun history(): Flow<List<PurchaseHistory>>
+    @Query("DELETE FROM purchase_history")
+    suspend fun clearHistory()
+    @Transaction
+    suspend fun setBought(id: String, bought: Boolean) {
+        val item = findItem(id) ?: return
+        if (item.bought == bought) return
+        mark(id, bought)
+        if (bought) recordPurchase(PurchaseHistory(id, ProductCategories.key(item.title), item.title, item.quantity, item.unit, item.category, System.currentTimeMillis()))
+        else undoPurchase(id)
+    }
 }
 
 @Composable
@@ -67,6 +88,11 @@ fun Shopping(dao: ShoppingDao) {
     var storeMode by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf("") }
     var editedCategory by rememberSaveable { mutableStateOf("") }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var historyQuery by rememberSaveable { mutableStateOf("") }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val history by remember(dao) { dao.history() }.collectAsStateWithLifecycle(emptyList())
+    val frequent = remember(history) { history.groupBy { it.name }.values.sortedByDescending { it.size }.map { it.first() } }
     var error by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val activity = LocalContext.current as? Activity
@@ -75,6 +101,11 @@ fun Shopping(dao: ShoppingDao) {
         onDispose { if (storeMode) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     val products by remember(selected) { dao.items(selected) }.collectAsStateWithLifecycle(emptyList())
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        title = { Text("Очистить историю покупок?") },
+        text = { Text("Списки покупок останутся без изменений.") },
+        confirmButton = { TextButton(onClick = { scope.launch { try { dao.clearHistory(); confirmClear = false; error = false } catch (e: Exception) { error = true } } }) { Text("Очистить") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Отмена") } })
     val editing = products.firstOrNull { it.id == editingId }
     if (editing != null) AlertDialog(onDismissRequest = { editingId = "" },
         title = { Text("Группа продукта") },
@@ -87,6 +118,20 @@ fun Shopping(dao: ShoppingDao) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Покупки", style = MaterialTheme.typography.headlineLarge) }
         if (!storeMode) {
+            item { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Скрыть историю" else "История покупок") } }
+            if (showHistory) {
+                item {
+                    OutlinedTextField(historyQuery, { historyQuery = it }, label = { Text("Поиск в истории") }, modifier = Modifier.fillMaxWidth())
+                    TextButton(enabled = history.isNotEmpty(), onClick = { confirmClear = true }) { Text("Очистить историю") }
+                    if (history.isEmpty()) Text("История пока пуста")
+                }
+                items(history.filter { ProductCategories.key(it.title).contains(ProductCategories.key(historyQuery)) }, key = { "history-" + it.itemId }) { entry ->
+                    Column {
+                        Text(entry.title + " " + entry.quantity + " " + entry.unit)
+                        Text(java.time.Instant.ofEpochMilli(entry.purchasedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item {
                 OutlinedTextField(listTitle, { listTitle = it }, label = { Text("Название списка") }, modifier = Modifier.fillMaxWidth())
                 Button(enabled = listTitle.isNotBlank(), onClick = {
@@ -121,17 +166,25 @@ fun Shopping(dao: ShoppingDao) {
                         dao.addCategorized(ShoppingItem(UUID.randomUUID().toString(), listId, name, qty, measure, group), manual.isNotBlank()); title = ""; quantity = ""; unit = ""; category = ""; error = false } catch (e: Exception) { error = true } }
                 }) { Text("Добавить продукт") }
             }
+            if (!storeMode && frequent.isNotEmpty()) {
+                item { Text("Часто покупаемые", style = MaterialTheme.typography.titleMedium) }
+                items(frequent.filter { title.isBlank() || it.name.contains(ProductCategories.key(title)) }.take(8), key = { "frequent-" + it.name }) { entry ->
+                    TextButton(onClick = { title = entry.title; quantity = entry.quantity; unit = entry.unit; category = entry.category }) {
+                        Text(listOf(entry.title, entry.quantity, entry.unit).filter { it.isNotBlank() }.joinToString(" "))
+                    }
+                }
+            }
             products.filterNot { it.bought }.groupBy { it.category }.forEach { (group, entries) ->
                 item { Text(group, style = MaterialTheme.typography.titleMedium) }
                 items(entries, key = { it.id }) { product ->
                     Column {
-                        ProductRow(product, storeMode) { scope.launch { try { dao.mark(product.id, true); error = false } catch (e: Exception) { error = true } } }
+                        ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, true); error = false } catch (e: Exception) { error = true } } }
                         if (!storeMode) TextButton(onClick = { editingId = product.id; editedCategory = product.category }) { Text("Изменить группу") }
                     }
                 }
             }
             item { Text("Купленные", style = MaterialTheme.typography.titleMedium) }
-            items(products.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.mark(product.id, false); error = false } catch (e: Exception) { error = true } } } }
+            items(products.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, false); error = false } catch (e: Exception) { error = true } } } }
         }
         if (error) item { Text("Не удалось сохранить изменение", color = MaterialTheme.colorScheme.error) }
     }
