@@ -142,6 +142,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
     var entries by remember { mutableStateOf(emptyList<CycleEntry>()) }
     var options by remember { mutableStateOf(CycleOptions()) }
     var optionsOpen by remember { mutableStateOf(false) }
+    var editorOpen by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(java.time.YearMonth.now()) }
     var bleeding by remember { mutableStateOf("Нет") }
@@ -228,7 +229,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         }
     }
     val calendar: @Composable () -> Unit = {
-        CycleCalendar(month,date,entries,estimate,ready&&!busy,{month=it},{select(it,entries)})
+        CycleCalendar(month,date,entries,estimate,ready&&!busy,{month=it},{select(it,entries);editorOpen=true},{select(today,entries)})
     }
     val history: @Composable () -> Unit = {
         PlannerCard {
@@ -266,7 +267,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
                 scope.launch {
                     try {
                         entries = withContext(Dispatchers.IO) { vault.save(entry); vault.read() }
-                        error = ""
+                        error = ""; editorOpen=false
                     } catch (e: Exception) { error = "Не удалось сохранить запись" }
                     finally { busy = false }
                 }
@@ -274,7 +275,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         }
         run {
-            TextButton(enabled = ready && !busy, onClick = { trashOpen = true }) { Text("Защищённая корзина") }
+            TextButton(enabled = ready && !busy, onClick = { editorOpen=false;trashOpen = true }) { Text("Защищённая корзина") }
             if (entries.any { it.date == date.toString() }) TextButton(enabled = ready && !busy, onClick = {
                 val selected = date.toString()
                 busy = true
@@ -292,7 +293,18 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){summary();calendar();history()}
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){editor()}
         } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            summary(); calendar(); history(); editor()
+            summary(); calendar()
+            Button(enabled=ready&&!busy,onClick={editorOpen=true},modifier=Modifier.fillMaxWidth()){Text("Записать выбранный день")}
+            history()
+            TextButton(enabled=ready&&!busy,onClick={trashOpen=true}){Text("Защищённая корзина")}
+            if(editorOpen) androidx.compose.ui.window.Dialog(onDismissRequest={if(!busy)editorOpen=false}){
+                Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.surface){
+                    Column(Modifier.padding(12.dp).heightIn(max=600.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        editor()
+                        OutlinedButton(enabled=!busy,onClick={select(date,entries);editorOpen=false},modifier=Modifier.fillMaxWidth()){Text("Закрыть запись")}
+                    }
+                }
+            }
         }
     }
 }

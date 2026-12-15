@@ -70,17 +70,16 @@ internal fun cycleDate(day: LocalDate) = day.format(DateTimeFormatter.ofPattern(
 private val periodColor = Color(0xFF94183F)
 
 @Composable
-internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<CycleEntry>, estimate: CycleEstimate, enabled: Boolean, changeMonth: (YearMonth) -> Unit, select: (LocalDate) -> Unit) {
+internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<CycleEntry>, estimate: CycleEstimate, enabled: Boolean, changeMonth: (YearMonth) -> Unit, select: (LocalDate) -> Unit, goToday:()->Unit) {
     val records = entries.associateBy { it.date }
     val blue = if (MaterialTheme.colorScheme.background.luminanceCompat() < 0.4f) Color(0xFFA7D5F5) else Color(0xFF275877)
-    val today = LocalDate.now()
     PlannerCard {
         Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = { changeMonth(month.minusMonths(1)) }, enabled = enabled, contentPadding=PaddingValues(8.dp)) { Text("‹") }
             Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", cycleLocale)).replaceFirstChar { it.titlecase(cycleLocale) }, modifier=Modifier.weight(1f), textAlign=TextAlign.Center, style=MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { changeMonth(month.plusMonths(1)) }, enabled = enabled, contentPadding=PaddingValues(8.dp)) { Text("›") }
         }
-        OutlinedButton(onClick={select(today)},enabled=enabled,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Сегодня") }
+        OutlinedButton(onClick=goToday,enabled=enabled,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Сегодня") }
         Row { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { i,name -> Text(name, Modifier.weight(1f), color=if(i>=5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, style=MaterialTheme.typography.labelMedium) } }
         val offset = month.atDay(1).dayOfWeek.value - 1
         repeat((offset + month.lengthOfMonth() + 6)/7) { week ->
