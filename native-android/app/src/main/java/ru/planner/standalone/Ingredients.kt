@@ -17,6 +17,24 @@ object Ingredients {
         val parts = line.split(';', limit = 3).map { it.trim() }
         Ingredient(parts[0], parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" })
     }.filter { it.title.isNotBlank() }.toList()
+    private val aliases = mapOf("грамм" to "г", "граммов" to "г", "гр" to "г", "килограмм" to "кг", "килограммов" to "кг", "литр" to "л", "литров" to "л", "миллилитров" to "мл", "штук" to "шт", "штуки" to "шт")
+    private val amount = """(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?)"""
+    private val measure = """(ст\.\s*л\.?|ч\.\s*л\.?|килограммов|килограмм|граммов|грамм|миллилитров|литров|литр|штук|штуки|кг|мл|гр\.?|шт\.?|г|л)"""
+    fun importedLine(line: String): Ingredient {
+        val clean = line.trim().replace('\u00a0', ' ')
+        if (';' in clean) return parse(clean).firstOrNull() ?: Ingredient(clean)
+        val suffix = Regex("""^(.+?)\s*[-–—:]?\s+$amount\s*$measure\s*$""", RegexOption.IGNORE_CASE).matchEntire(clean)
+        val prefix = Regex("""^$amount\s*$measure\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(clean)
+        fun normalized(unit: String): String = unitKey(unit).let { aliases[it] ?: it }
+        return when {
+            suffix != null -> Ingredient(suffix.groupValues[1].trimEnd(' ', '-', '–', '—', ':'), suffix.groupValues[2], normalized(suffix.groupValues[3]))
+            prefix != null -> Ingredient(prefix.groupValues[3], prefix.groupValues[1], normalized(prefix.groupValues[2]))
+            else -> Ingredient(clean)
+        }
+    }
+    fun formatImported(text: String): String = text.lineSequence().filter { it.isNotBlank() }.map { importedLine(it) }.joinToString("\n") {
+        if (it.quantity.isBlank()) it.title else listOf(it.title, it.quantity, it.unit).joinToString("; ")
+    }
     fun merge(a: Ingredient, b: Ingredient): Ingredient? {
         if (ProductCategories.key(a.title) != ProductCategories.key(b.title)) return null
         val x = number(a.quantity) ?: return null

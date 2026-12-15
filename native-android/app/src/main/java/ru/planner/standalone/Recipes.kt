@@ -40,7 +40,7 @@ interface RecipeDao {
 }
 
 @Composable
-fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
+fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
     val lists by remember(shopping) { shopping.lists() }.collectAsStateWithLifecycle(emptyList())
@@ -114,6 +114,14 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
         error = ""
         editing = true
     }
+    LaunchedEffect(sharedUrl, editing, busy) {
+        if (sharedUrl.isNotBlank() && !editing && !busy) {
+            importUrl = sharedUrl
+            error = ""
+            importDialog = true
+            consumeShare()
+        }
+    }
     if (importDialog) AlertDialog(onDismissRequest = { if (!busy) importDialog = false },
         title = { Text("Импорт рецепта") },
         text = { Column {
@@ -132,7 +140,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
                         val result = withContext(Dispatchers.IO) { RecipeImporter.fetch(url) }
                         val localPhoto = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.image) }.getOrDefault("") }
                         open(null)
-                        title = result.title; ingredients = result.ingredients; steps = result.steps
+                        title = result.title; ingredients = Ingredients.formatImported(result.ingredients); steps = result.steps
                         servings = result.servings; duration = result.duration; source = result.source; photo = localPhoto
                         importDialog = false
                         if (photo.isBlank()) error = "Выбери главное фото вручную"
@@ -185,7 +193,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
     }
     val editor: @Composable () -> Unit = {
         if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Рецепт", style = MaterialTheme.typography.titleLarge) }
+            item { Text("Рецепт", style = MaterialTheme.typography.titleLarge); if (sharedUrl.isNotBlank()) Text("Получена ссылка. Сохрани текущий рецепт, чтобы открыть импорт.") }
             item {
                 val bitmap by produceState<android.graphics.Bitmap?>(null, photo) {
                     value = withContext(Dispatchers.IO) {

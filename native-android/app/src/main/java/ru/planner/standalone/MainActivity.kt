@@ -1,6 +1,7 @@
 package ru.planner.standalone
 
 import android.os.Bundle
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,20 +20,37 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var sharedUrl by mutableStateOf("")
+    private fun receive(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            sharedUrl = SharedRecipeLink.extract(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()).orEmpty()
+        }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receive(intent)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receive(intent) else sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty()
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes()) }
+        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), sharedUrl) { sharedUrl = "" } }
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("sharedUrl", sharedUrl)
+        super.onSaveInstanceState(outState)
     }
 }
 
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
-fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao) {
+fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, sharedUrl: String, consumeShare: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) selected = 3 }
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     MaterialTheme(colorScheme = colors) {
         Scaffold(containerColor = colors.background, bottomBar = {
@@ -46,7 +64,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     if (selected == 0) Plan(dao, wide)
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) Notes(notes, wide)
-                    else if (selected == 3) Recipes(recipes, shopping, wide)
+                    else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare)
                     else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
                 }
             }
