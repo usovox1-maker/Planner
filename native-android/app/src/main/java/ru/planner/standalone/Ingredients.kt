@@ -12,16 +12,23 @@ object Ingredients {
         "ст.л" to ("tablespoon" to BigDecimal.ONE)
     )
     private fun unitKey(s: String) = s.trim().lowercase().replace(" ", "").trimEnd('.')
-    private fun number(s: String): BigDecimal? = s.trim().replace(',', '.').toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+    private fun number(s: String): BigDecimal? {
+        val clean = s.trim().replace(',', '.')
+        val fraction = Regex("""^(?:(\d+)\s+)?(\d+)\s*/\s*(\d+)$""").matchEntire(clean)
+        val value = if (fraction == null) clean.toBigDecimalOrNull() else runCatching {
+            BigDecimal(fraction.groupValues[1].ifBlank { "0" }).add(BigDecimal(fraction.groupValues[2]).divide(BigDecimal(fraction.groupValues[3])))
+        }.getOrNull()
+        return value?.takeIf { it.signum() > 0 }
+    }
     fun parse(text: String): List<Ingredient> = text.lineSequence().filter { it.isNotBlank() }.map { line ->
         val parts = line.split(';', limit = 3).map { it.trim() }
         Ingredient(parts[0], parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" })
     }.filter { it.title.isNotBlank() }.toList()
-    private val aliases = mapOf("грамм" to "г", "граммов" to "г", "гр" to "г", "килограмм" to "кг", "килограммов" to "кг", "литр" to "л", "литров" to "л", "миллилитров" to "мл", "штук" to "шт", "штуки" to "шт")
-    private val amount = """(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?)"""
-    private val measure = """(ст\.\s*л\.?|ч\.\s*л\.?|килограммов|килограмм|граммов|грамм|миллилитров|литров|литр|штук|штуки|кг|мл|гр\.?|шт\.?|г|л)"""
+    private val aliases = mapOf("грамм" to "г", "граммов" to "г", "гр" to "г", "килограмм" to "кг", "килограммов" to "кг", "литр" to "л", "литров" to "л", "миллилитров" to "мл", "штук" to "шт", "штуки" to "шт", "столоваяложка" to "ст.л", "столовыеложки" to "ст.л", "столовыхложек" to "ст.л", "чайнойложки" to "ч.л", "столовойложки" to "ст.л", "чайнаяложка" to "ч.л", "чайныеложки" to "ч.л", "чайныхложек" to "ч.л")
+    private val amount = """((?:\d+\s+)?\d+\s*/\s*\d+|\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?)"""
+    private val measure = """(столовая\s+ложка|столовые\s+ложки|столовых\s+ложек|чайной\s+ложки|столовой\s+ложки|чайная\s+ложка|чайные\s+ложки|чайных\s+ложек|ст\.\s*л\.?|ч\.\s*л\.?|килограммов|килограмм|граммов|грамм|миллилитров|литров|литр|штук|штуки|кг|мл|гр\.?|шт\.?|г|л)"""
     fun importedLine(line: String): Ingredient {
-        val clean = line.trim().replace('\u00a0', ' ')
+        val clean = line.trim().replace('\u00a0', ' ').trimEnd('.', ';').replace(Regex("(?<=\\d)(?=[¼½¾])"), " ").replace("¼", "1/4").replace("½", "1/2").replace("¾", "3/4")
         if (';' in clean) return parse(clean).firstOrNull() ?: Ingredient(clean)
         val suffix = Regex("""^(.+?)\s*[-–—:]?\s+$amount\s*$measure\s*$""", RegexOption.IGNORE_CASE).matchEntire(clean)
         val prefix = Regex("""^$amount\s*$measure\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(clean)
