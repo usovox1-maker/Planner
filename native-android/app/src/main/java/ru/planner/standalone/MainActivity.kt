@@ -35,7 +35,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) receive(intent) else sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty()
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), sharedUrl) { sharedUrl = "" } }
+        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl) { sharedUrl = "" } }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("sharedUrl", sharedUrl)
@@ -45,7 +45,7 @@ class MainActivity : FragmentActivity() {
 
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
-fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, sharedUrl: String, consumeShare: () -> Unit) {
+fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, sharedUrl: String, consumeShare: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
@@ -61,11 +61,11 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 val wide = maxWidth >= 600.dp
                 sectionState.SaveableStateProvider(selected) {
-                    if (selected == 0) Plan(dao, wide)
+                    if (selected == 0) Plan(dao, birthdays, wide)
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) NotesHome(notes, movies, wide)
                     else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare)
-                    else CycleMenu()
+                    else CycleMenu(birthdays)
                 }
             }
         }
@@ -73,13 +73,14 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 }
 
 @Composable
-private fun Plan(dao: TaskDao, wide: Boolean) {
+private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var draft by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     val flow = remember(day) { dao.observe(day) }
     val tasks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val people by remember(birthdays) { birthdays.observe() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     val header: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -89,6 +90,7 @@ private fun Plan(dao: TaskDao, wide: Boolean) {
                 Text(day, modifier = Modifier.weight(1f).padding(top = 12.dp))
                 OutlinedButton(onClick = { day = LocalDate.parse(day).plusDays(1).toString() }) { Text("›") }
             }
+            people.filter { BirthdayDates.occurrence(it, LocalDate.parse(day).year).toString() == day }.forEach { Text("День рождения: " + it.name, color = MaterialTheme.colorScheme.primary) }
             Text(if (tasks.isEmpty()) "Нет задач" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}")
             LinearProgressIndicator(progress = { if (tasks.isEmpty()) 0f else tasks.count { it.completed }.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = draft, onValueChange = { draft = it }, label = { Text("Новая задача") }, modifier = Modifier.fillMaxWidth())

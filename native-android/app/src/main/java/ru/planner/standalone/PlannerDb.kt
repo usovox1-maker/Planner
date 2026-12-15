@@ -16,13 +16,14 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class], version = 8, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class], version = 9, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
     abstract fun notes(): NoteDao
     abstract fun recipes(): RecipeDao
     abstract fun movies(): MovieDao
+    abstract fun birthdays(): BirthdayDao
     companion object {
         @Volatile private var instance: PlannerDb? = null
         fun get(context: Context): PlannerDb = instance ?: synchronized(this) {
@@ -60,6 +61,10 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(7, 8) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE movies ADD COLUMN poster TEXT NOT NULL DEFAULT ''")
+                }
+            }, object : androidx.room.migration.Migration(8, 9) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS birthdays (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, month INTEGER NOT NULL, day INTEGER NOT NULL, year INTEGER, comment TEXT NOT NULL)")
                 }
             }).build().also { instance = it }
         }

@@ -22,11 +22,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CycleMenu() {
+fun CycleMenu(birthdays: BirthdayDao) {
     var opened by remember { mutableStateOf(false) }
-    if (opened) CycleGate { opened = false }
+    var birthdayOpen by remember { mutableStateOf(false) }
+    if (birthdayOpen) BirthdayScreen(birthdays) { birthdayOpen = false }
+    else if (opened) CycleGate { opened = false }
     else Column {
         Text("Меню", style = MaterialTheme.typography.headlineLarge)
+        OutlinedButton(onClick = { birthdayOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Дни рождения") }
         OutlinedButton(onClick = { opened = true }, modifier = Modifier.fillMaxWidth()) { Text("Цикл · защищённый раздел") }
     }
 }
