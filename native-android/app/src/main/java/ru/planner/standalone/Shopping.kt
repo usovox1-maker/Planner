@@ -216,7 +216,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             }
         }){Text("Сохранить")}},dismissButton={TextButton(enabled=!busy,onClick={productDialog=false}){Text("Отмена")}})
     if(voiceOpen) AlertDialog(onDismissRequest={voiceOpen=false},title={Text("Проверить покупки")},text={Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("Разделите продукты запятыми. Исправьте при необходимости перед сохранением.")
+        Text("Проверьте распознанные продукты. При необходимости добавьте разделители или исправьте количество.")
         OutlinedTextField(voicePreview,{voicePreview=it},modifier=Modifier.fillMaxWidth())
         val entries=VoiceProducts.parse(voicePreview)
         val categories=remember(entries){mutableStateMapOf<String,String>()}

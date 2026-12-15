@@ -294,7 +294,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
             Text(when(mode){"week"->"План на неделю";"month"->"План на месяц";else->if(day==today)"Сегодня" else "План на день"}, style=MaterialTheme.typography.headlineSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { movePeriod(-1) }) { Text("‹") }
-                Text(when(mode){"week"->weekStart.toString()+" — "+weekStart.plusDays(6).toString();"month"->displayed.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy",java.util.Locale.forLanguageTag("ru")));else->selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM, EEEE", java.util.Locale.forLanguageTag("ru")))}, modifier = Modifier.weight(1f).padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+                Text(when(mode){"week"->weekStart.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))+" — "+weekStart.plusDays(6).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"));"month"->displayed.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy",java.util.Locale.forLanguageTag("ru")));else->selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM, EEEE", java.util.Locale.forLanguageTag("ru")))}, modifier = Modifier.weight(1f).padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
                 OutlinedButton(onClick = { movePeriod(1) }) { Text("›") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

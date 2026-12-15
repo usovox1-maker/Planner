@@ -108,7 +108,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
                             TextButton(onClick={menu=true},enabled=!editing){Text("⋮")}
                             DropdownMenu(menu,{menu=false}){
                                 DropdownMenuItem(text={Text(if(note.pinned)"Открепить" else "Закрепить")},onClick={menu=false;scope.launch{dao.pin(note.id,!note.pinned)}})
-                                val siblings = notes.filter { it.folderId == note.folderId && it.pinned == note.pinned }
+                                val siblings = notes.filter { (filter.isBlank() || it.folderId == note.folderId) && it.pinned == note.pinned }
                                 val index=siblings.indexOf(note)
                                 listOf(-1 to "Выше",1 to "Ниже").forEach { (delta,label) ->
                                     DropdownMenuItem(text={Text(label)},enabled=query.isBlank() && index+delta in siblings.indices,onClick={

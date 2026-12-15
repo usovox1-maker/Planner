@@ -78,7 +78,9 @@ private val periodColor = Color(0xFF94183F)
 @Composable
 internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<CycleEntry>, estimate: CycleEstimate, enabled: Boolean, changeMonth: (YearMonth) -> Unit, select: (LocalDate) -> Unit, goToday:()->Unit) {
     val records = entries.associateBy { it.date }
-    val blue = if (MaterialTheme.colorScheme.background.luminanceCompat() < 0.4f) Color(0xFFA7D5F5) else Color(0xFF275877)
+    val dark=MaterialTheme.colorScheme.background.luminanceCompat() < 0.4f
+    val predictedColor=if(dark)Color(0xFFF8AAC1) else periodColor
+    val blue = if (dark) Color(0xFFA7D5F5) else Color(0xFF275877)
     PlannerCard {
         Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = { changeMonth(month.minusMonths(1)) }, enabled = enabled, contentPadding=PaddingValues(8.dp)) { Text("‹") }
@@ -100,8 +102,8 @@ internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<
                         val expected = !marked && estimate.expected(day)
                         val ovulation = !marked && !expected && day==estimate.ovulation
                         val fertile = !marked && !expected && estimate.fertile(day)
-                        val color = when { marked -> Color.White; expected -> periodColor; ovulation || fertile -> blue; else -> MaterialTheme.colorScheme.onSurface }
-                        val outline = when { day==selected -> MaterialTheme.colorScheme.primary; expected -> periodColor; ovulation || fertile -> blue; else -> MaterialTheme.colorScheme.outlineVariant }
+                        val color = when { marked -> Color.White; expected -> predictedColor; ovulation || fertile -> blue; else -> MaterialTheme.colorScheme.onSurface }
+                        val outline = when { day==selected -> MaterialTheme.colorScheme.primary; expected -> predictedColor; ovulation || fertile -> blue; else -> MaterialTheme.colorScheme.outlineVariant }
                         val shape = RoundedCornerShape(9.dp)
                         val borderModifier=if((expected||fertile)&&!ovulation&&day!=selected) Modifier.drawBehind{
                             val w=1.5.dp.toPx()
@@ -119,7 +121,7 @@ internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<
         Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
             listOf("●" to "Месячные — отмеченные дни","○" to "Ожидаемые месячные","•" to "Фертильные дни (примерно)","О" to "Овуляция (примерно)").forEachIndexed { i,(symbol,label) ->
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(symbol,color=if(i<2) periodColor else if(i<4) blue else MaterialTheme.colorScheme.onSurface,modifier=Modifier.width(28.dp),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
+                    Text(symbol,color=if(i==0) periodColor else if(i==1) predictedColor else if(i<4) blue else MaterialTheme.colorScheme.onSurface,modifier=Modifier.width(28.dp),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
                     Text(label,style=MaterialTheme.typography.bodyMedium)
                 }
             }

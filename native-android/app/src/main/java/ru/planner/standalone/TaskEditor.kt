@@ -102,7 +102,13 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
                         if(end.isNotBlank()) TextButton(onClick={end=""}){Text("Без срока")}
                     }
                 } else if (task.seriesId.isNotBlank()) Text("Изменяется только это повторение")
-                if(time.isNotBlank()) CompactChoice("Напоминание",remind.toString(),listOf("-1" to "Нет","0" to "В указанное время","5" to "За 5 минут","15" to "За 15 минут","30" to "За 30 минут","60" to "За час","1440" to "За сутки"),!busy){remind=it.toInt()}
+                if(time.isNotBlank()) {
+                    CompactChoice("Напоминание",remind.toString(),listOf("-1" to "Нет","0" to "В указанное время","5" to "За 5 минут","15" to "За 15 минут","30" to "За 30 минут","60" to "За час","1440" to "За сутки"),!busy){remind=it.toInt()}
+                    val notifications=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){ }
+                    if(remind>=0 && android.os.Build.VERSION.SDK_INT>=33 && androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        TextButton(onClick={notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)}){Text("Разрешить уведомления")}
+                    }
+                }
                 if (onStop != null) TextButton(enabled = !busy, onClick = { confirmStop = true }) { Text("Остановить будущие повторения") }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }

@@ -29,7 +29,7 @@ internal object BackupPreferences {
     fun validate(source: JSONObject) {
         require(source.keys().asSequence().toSet().all { it in keys } && (keys.keys - "movie_display").all { source.has(it) })
         for ((name, allowed) in keys) {
-            val objectValues = source.optJSONObject(name) ?: JSONObject()
+            val objectValues = if (source.has(name)) source.getJSONObject(name) else JSONObject()
             for (key in objectValues.keys()) {
                 val value = objectValues.get(key)
                 when (allowed[key]) {
@@ -57,7 +57,7 @@ internal object BackupPreferences {
             val source = JSONObject(pending)
             validate(source)
             for ((name, allowed) in keys) {
-                val values = source.optJSONObject(name) ?: JSONObject()
+                val values = if (source.has(name)) source.getJSONObject(name) else JSONObject()
                 val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
                 for (key in values.keys()) when (allowed[key]) {
                     "text" -> edit.putString(key, values.getString(key))

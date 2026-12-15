@@ -142,6 +142,28 @@ class VoiceInteractionTest {
         assertEquals(6,registry.launches)
     }
 
+    @Test fun bulkVoiceProductsCreateSeparateCategorizedRows() {
+        val registry=withSpeechRegistry()
+        val db=PlannerDb.get(compose.activity)
+        val id=java.util.UUID.randomUUID().toString()
+        kotlinx.coroutines.runBlocking { db.shopping().addList(ShoppingList(id,"А диктовка "+id.take(6))) }
+        section(1)
+        // Select the new list explicitly via a search/open request isn't needed: unique test list is first by title.
+        compose.waitUntil(10000){compose.onAllNodesWithText("А диктовка",substring=true).fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithTag("quick-add").performClick()
+        compose.runOnIdle { registry.spoken="молоко два литра хлеб огурцы";registry.canceled=false;registry.failLaunch=false }
+        microphone().performClick()
+        compose.onNodeWithTag("voice-start-system").performClick()
+        compose.waitUntil(10000){compose.onAllNodesWithText("Проверить покупки").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("• молоко 2 л").assertExists()
+        compose.onNodeWithText("• хлеб").assertExists()
+        compose.onNodeWithText("• огурцы").assertExists()
+        click("Добавить")
+        compose.waitUntil(10000){kotlinx.coroutines.runBlocking{db.shopping().snapshot(id).size==3}}
+        val items=kotlinx.coroutines.runBlocking{db.shopping().snapshot(id)}
+        assertEquals(setOf("Молочные продукты","Хлеб и выпечка","Овощи и фрукты"),items.map{it.category}.toSet())
+    }
+
     @Test fun canceledAndMissingSpeechServiceKeepPlannerOpen() {
         val registry = withSpeechRegistry()
         compose.runOnIdle { registry.canceled = true }
