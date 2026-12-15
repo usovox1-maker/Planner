@@ -26,10 +26,43 @@ jobs:
           code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\)$/\1/p' native-android/app/build.gradle.kts)
           test "$GITHUB_REF_NAME" = "android-v1-$code"
           grep -q 'applicationId = "ru.planner.standalone"' native-android/app/build.gradle.kts
+      - name: Check for a manually published signed release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A GitHub UI publication can create the tag just before the release exists.
+          for attempt in 1 2 3; do
+            if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' 2>/dev/null || true)" = "false" ]; then
+              echo "manual=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "manual=false" >> "$GITHUB_OUTPUT"
+      - name: Verify manually published APK and checksum
+        if: steps.existing.outputs.manual == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_CERT_SHA256: 99a44a29a41487715c2f3a18ad1f415bc5867c14cdb7a6bc41483725f16727ee
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" -p Planner.apk -p Planner.apk.sha256
+          sha256sum -c Planner.apk.sha256
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          cert=$("$bt/apksigner" verify --print-certs Planner.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$cert" = "$NATIVE_CERT_SHA256"
+          "$bt/zipalign" -c -P 16 4 Planner.apk
+          version="${GITHUB_REF_NAME#android-v1-}"
+          "$bt/aapt" dump badging Planner.apk > badging.txt
+          grep -q "name='ru.planner.standalone' versionCode='$version'" badging.txt
+          if grep -q '^application-debuggable' badging.txt; then exit 1; fi
       - name: Run checks and build
+        if: steps.existing.outputs.manual != 'true'
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
         working-directory: native-android
       - name: Sign and verify APK
+        if: steps.existing.outputs.manual != 'true'
         env:
           NATIVE_KEYSTORE_B64: ${{ secrets.NATIVE_KEYSTORE_B64 }}
           NATIVE_KEYSTORE_PASSWORD: ${{ secrets.NATIVE_KEYSTORE_PASSWORD }}
@@ -49,6 +82,7 @@ jobs:
           test "$cert" = "$NATIVE_CERT_SHA256"
           sha256sum Planner.apk > Planner.apk.sha256
       - name: Publish native APK
+        if: steps.existing.outputs.manual != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
