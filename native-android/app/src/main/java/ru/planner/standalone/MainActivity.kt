@@ -132,7 +132,12 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 NavigationBarItem(alwaysShowLabel = true, selected = selected == i && !searchOpen, onClick = { searchOpen = false; selected = i; request = "" },
                     colors = NavigationBarItemDefaults.colors(indicatorColor = colors.primaryContainer, selectedIconColor = colors.onPrimaryContainer, selectedTextColor = colors.primary, unselectedIconColor = colors.onSurfaceVariant, unselectedTextColor = colors.onSurfaceVariant),
                     icon = { Icon(painterResource(listOf(R.drawable.ic_nav_plan,R.drawable.ic_nav_shopping,R.drawable.ic_nav_notes,R.drawable.ic_nav_recipes,R.drawable.ic_nav_menu)[i]), null) },
-                    label = { Text(name, fontSize = 11.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) })
+                    label = {
+                        // Keep all five destination labels intact even at 150% content scaling.
+                        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(adjusted.density, adjusted.fontScale.coerceAtMost(1.15f))) {
+                            Text(name, fontSize = 11.sp, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    })
             } }
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {

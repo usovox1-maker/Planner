@@ -26,6 +26,13 @@ class NavigationTest {
             }
         } finally { bitmap.recycle() }
     }
+    @Test fun actualEmulatorWindowMatchesRequestedResolution() {
+        val expected = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("expectedResolution") ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val bounds = compose.activity.windowManager.currentWindowMetrics.bounds
+            org.junit.Assert.assertEquals(expected, "${bounds.width()}x${bounds.height()}")
+        }
+    }
     @Test fun menuAndTrashNavigate() {
         click("Меню")
         click("Корзина")
