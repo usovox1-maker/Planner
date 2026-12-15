@@ -21,6 +21,7 @@ data class Birthday(@PrimaryKey val id: String, val name: String, val month: Int
 
 @Dao
 interface BirthdayDao {
+    @Query("SELECT * FROM birthdays") suspend fun all(): List<Birthday>
     @Query("SELECT * FROM birthdays ORDER BY month, day, name")
     fun observe(): Flow<List<Birthday>>
     @Upsert suspend fun save(person: Birthday)

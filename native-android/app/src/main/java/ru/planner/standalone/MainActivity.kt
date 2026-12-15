@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.content.Intent
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) receive(intent) else sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty()
+        ReminderWorker.schedule(this)
         val db = PlannerDb.get(this)
         setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl) { sharedUrl = "" } }
     }
@@ -162,6 +164,14 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
                     Row { RadioButton(autoMove, { autoMove = true; prefs.edit().putBoolean("auto_move_overdue", true).apply() }); Text("Переносить обычные задачи на сегодня", Modifier.padding(top = 12.dp)) }
                     Text("Повторяющиеся задачи не переносятся автоматически.")
                 } }, confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Готово") } })
+            val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+            TextButton(onClick = {
+                if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }
+            }) { Text("Настроить уведомления") }
             Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Приоритет:", Modifier.padding(top = 12.dp))
