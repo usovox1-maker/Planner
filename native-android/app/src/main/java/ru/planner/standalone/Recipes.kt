@@ -1,6 +1,13 @@
 package ru.planner.standalone
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +46,53 @@ interface RecipeDao {
     fun groups(): Flow<List<RecipeGroup>>
     @Insert suspend fun addGroup(group: RecipeGroup)
     @Upsert suspend fun save(recipe: Recipe)
+}
+
+/** Decode only a small local thumbnail; never download a second copy of the recipe photo. */
+private fun decodeRecipeThumbnail(file: File): Bitmap? {
+    return runCatching {
+        if (!file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 320) sample *= 2
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }.getOrNull()
+}
+
+@Composable
+private fun RecipeThumbnail(recipe: Recipe) {
+    val context = LocalContext.current
+    val file = remember(context, recipe.photo) {
+        recipe.photo.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,100}")) }
+            ?.let { File(File(context.filesDir, "recipe_photos"), it) }
+    }
+    var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var loaded by remember(file) { mutableStateOf(file == null) }
+    LaunchedEffect(file) {
+        bitmap = withContext(Dispatchers.IO) { file?.let(::decodeRecipeThumbnail) }
+        loaded = true
+    }
+    Box(
+        modifier = Modifier.size(76.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = "Главное фото: " + recipe.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else if (loaded) {
+            Text("Нет фото", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(4.dp))
+        }
+    }
 }
 
 @Composable
@@ -192,7 +246,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(state = listingScroll, contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, modifier = Modifier.testTag("recipe-list"), contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепты", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск рецептов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
             item { PlannerCard {
@@ -206,7 +260,24 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
             if (visible.isEmpty()) item { EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.") }
             items(visible, key = { it.id }) { recipe ->
-                OutlinedCard(onClick = { if (!editing) open(recipe) }, enabled = !editing, modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(recipe.title, style = MaterialTheme.typography.titleMedium); Text(listOf(recipe.servings,recipe.duration).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall) } }
+                OutlinedCard(
+                    onClick = { if (!editing) open(recipe) },
+                    enabled = !editing,
+                    modifier = Modifier.fillMaxWidth().testTag("recipe-card-" + recipe.id)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RecipeThumbnail(recipe)
+                        Column(Modifier.weight(1f)) {
+                            Text(recipe.title, style = MaterialTheme.typography.titleMedium)
+                            val details = listOf(recipe.servings, recipe.duration).filter { it.isNotBlank() }.joinToString(" · ")
+                            if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 TrashButton(recipe.title, !editing) { trash, now -> trash.trashRecipe(recipe.id, now) }
             }
             if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }

@@ -123,6 +123,43 @@ class NavigationTest {
         click("Цикл · защищённый раздел")
         compose.onNodeWithText("PIN-код").assertExists()
     }
+    @Test fun savedRecipeShowsMainPhotoInListAndEditor() {
+        val context = compose.activity
+        val id = java.util.UUID.randomUUID().toString()
+        val photoName = java.util.UUID.randomUUID().toString()
+        val directory = java.io.File(context.filesDir, "recipe_photos").apply { mkdirs() }
+        val file = java.io.File(directory, photoName)
+        val bitmap = android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(android.graphics.Color.rgb(120, 160, 85))
+            file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally { bitmap.recycle() }
+        val title = "Рецепт с главным фото " + System.nanoTime()
+        kotlinx.coroutines.runBlocking {
+            PlannerDb.get(context).recipes().save(Recipe(id, null, title, "Огурец", "Нарезать", "4", "10 мин", photoName, ""))
+        }
+        click("Рецепты")
+        val list = compose.onNodeWithTag("recipe-list")
+        list.performScrollToNode(hasText(title))
+        val description = "Главное фото: " + title
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription(description, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("recipe-card-" + id).assertExists()
+        capture("recipe-list-thumbnail")
+        click(title)
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
+        click("Отмена")
+        list.performScrollToNode(hasText(title))
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription(description, useUnmergedTree = true).assertIsDisplayed()
+    }
     @Test fun liveRecipeImportFromLink() {
         click("Рецепты")
         click("Импорт по ссылке")
@@ -136,6 +173,10 @@ class NavigationTest {
         compose.onNode(hasText("Сохранить") and hasClickAction()).assertIsEnabled()
         capture("recipe-import-preview")
         click("Сохранить")
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Рагу из курицы и картофеля").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10000) { kotlinx.coroutines.runBlocking { PlannerDb.get(compose.activity).recipes().recipes().first().any { it.title == "Рагу из курицы и картофеля" } } }
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasText("Рагу из курицы и картофеля"))
+        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Главное фото: Рагу из курицы и картофеля", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Главное фото: Рагу из курицы и картофеля", useUnmergedTree = true).assertIsDisplayed()
+        capture("recipe-imported-thumbnail")
     }
 }
