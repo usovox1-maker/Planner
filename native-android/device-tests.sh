@@ -8,7 +8,8 @@ case "$1" in
 esac
 adb shell wm density 420
 mkdir -p screenshots
-gradle --no-daemon :app:connectedDebugAndroidTest
+status=0
+gradle --no-daemon :app:connectedDebugAndroidTest || status=$?
 adb shell am force-stop ru.planner.standalone
 adb shell am start -n ru.planner.standalone/.MainActivity
 sleep 3
@@ -23,3 +24,4 @@ done
 adb shell wm size reset
 adb shell wm density reset
 adb shell settings put system font_scale 1.0
+exit "$status"
