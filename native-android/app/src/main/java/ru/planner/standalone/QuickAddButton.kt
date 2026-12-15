@@ -12,9 +12,9 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QuickAddButton(short: () -> Unit, long: () -> Unit) {
-    Surface(shape = FloatingActionButtonDefaults.shape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 6.dp) {
+    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primary, shadowElevation = 6.dp) {
         Box(Modifier.size(56.dp).testTag("quick-add").combinedClickable(onClickLabel = "Создать", onLongClickLabel = "Выбрать тип записи", onClick = short, onLongClick = long), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_nav_add), "Создать", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Icon(painterResource(R.drawable.ic_nav_add), "Создать", tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "ru.planner.standalone"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.1-rc1"
+        versionCode = 5
+        versionName = "1.0.2-rc1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

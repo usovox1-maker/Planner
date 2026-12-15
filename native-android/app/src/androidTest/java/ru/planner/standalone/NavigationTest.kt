@@ -10,7 +10,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    private fun click(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
+    private fun click(text: String) {
+        val destination = listOf("План","Покупки","Заметки","Рецепты","Меню").indexOf(text)
+        if(destination >= 0 && compose.onAllNodesWithTag("nav-$destination").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("nav-$destination").performClick()
+        else compose.onNode(hasText(text) and hasClickAction()).performClick()
+    }
     private fun field(label: String, value: String) =
         compose.onNode(hasText(label) and hasSetTextAction()).performTextInput(value)
     private fun capture(name: String) {
@@ -39,14 +43,15 @@ class NavigationTest {
         compose.onNodeWithText("Записи хранятся 30 дней").assertExists()
     }
     @Test fun taskEditorAndVoiceControl() {
-        click("Добавить задачу")
+        compose.onNodeWithTag("quick-add").performClick()
         compose.onAllNodesWithTag("voice-input").onFirst().assertExists()
         val title = "Тестовая задача " + System.nanoTime()
         field("Название",title)
         compose.activityRule.scenario.recreate()
         compose.onNode(hasText("Название") and hasSetTextAction()).assertTextContains(title)
         click("Сохранить")
-        compose.waitUntil(10000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText(title))
         compose.onNodeWithText(title).assertExists()
         capture("task-created")
         click(title)
@@ -58,7 +63,8 @@ class NavigationTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText(title + " изменена").fetchSemanticsNodes().isNotEmpty() }
         click(title + " изменена")
         click("Открыть раздел")
-        compose.onNodeWithText("План на день").assertExists()
+        compose.onNodeWithTag("plan-tasks").performScrollToIndex(0)
+        compose.onNodeWithTag("day-progress").assertExists()
     }
     @Test fun shoppingQuickAddCreatesListAndProduct() {
         click("Покупки")

@@ -30,6 +30,7 @@ internal fun plannerColors(dark: Boolean): ColorScheme = if (dark) darkColorSche
 @Composable
 fun PlannerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     OutlinedCard(modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
