@@ -82,6 +82,14 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
     val tasks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
     val people by remember(birthdays) { birthdays.observe() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
+    var month by rememberSaveable { mutableStateOf(day.substring(0,7)) }
+    var calendarOpen by rememberSaveable { mutableStateOf(true) }
+    val displayed = java.time.YearMonth.parse(month)
+    val monthTasks by remember(month) { dao.observeRange(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString()) }.collectAsStateWithLifecycle(emptyList())
+    LaunchedEffect(day) { month = day.substring(0,7) }
+    val calendar: @Composable () -> Unit = {
+        PlanCalendar(displayed, LocalDate.parse(day), monthTasks, people, { month = it.toString() }, { day = it.toString() })
+    }
     val header: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("План", style = MaterialTheme.typography.headlineLarge)
@@ -90,6 +98,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
                 Text(day, modifier = Modifier.weight(1f).padding(top = 12.dp))
                 OutlinedButton(onClick = { day = LocalDate.parse(day).plusDays(1).toString() }) { Text("›") }
             }
+            Holidays.names(LocalDate.parse(day)).forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             people.filter { BirthdayDates.occurrence(it, LocalDate.parse(day).year).toString() == day }.forEach { Text("День рождения: " + it.name, color = MaterialTheme.colorScheme.primary) }
             Text(if (tasks.isEmpty()) "Нет задач" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}")
             LinearProgressIndicator(progress = { if (tasks.isEmpty()) 0f else tasks.count { it.completed }.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
@@ -113,8 +122,10 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
         }
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Box(Modifier.weight(1f)) { header() }; Box(Modifier.weight(1f)) { list() }
+        Column(Modifier.weight(1f)) { calendar() }; Column(Modifier.weight(1f)) { header(); Box(Modifier.weight(1f)) { list() } }
     } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = { calendarOpen = !calendarOpen }) { Text(if (calendarOpen) "Свернуть календарь" else "Показать календарь") }
+        if (calendarOpen) calendar()
         header(); Box(Modifier.weight(1f)) { list() }
     }
 }

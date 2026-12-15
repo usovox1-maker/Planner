@@ -11,6 +11,8 @@ data class Task(@PrimaryKey val id: String, val title: String, val day: String, 
 interface TaskDao {
     @Query("SELECT * FROM tasks WHERE day = :day ORDER BY completed, title")
     fun observe(day: String): Flow<List<Task>>
+    @Query("SELECT * FROM tasks WHERE day BETWEEN :start AND :end ORDER BY day")
+    fun observeRange(start: String, end: String): Flow<List<Task>>
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(task: Task)
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
