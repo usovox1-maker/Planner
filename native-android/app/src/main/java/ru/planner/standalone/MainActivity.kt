@@ -75,20 +75,27 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 @Composable
 private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var draft by rememberSaveable { mutableStateOf("") }
-    var error by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var priorityFilter by rememberSaveable { mutableIntStateOf(-1) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     val flow = remember(day) { dao.observe(day) }
     val tasks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
     val people by remember(birthdays) { birthdays.observe() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     var month by rememberSaveable { mutableStateOf(day.substring(0,7)) }
-    var calendarOpen by rememberSaveable { mutableStateOf(true) }
+    var calendarOpen by rememberSaveable { mutableStateOf(false) }
     val displayed = java.time.YearMonth.parse(month)
     val monthTasks by remember(month) { dao.observeRange(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString()) }.collectAsStateWithLifecycle(emptyList())
     LaunchedEffect(day) { month = day.substring(0,7) }
     val calendar: @Composable () -> Unit = {
         PlanCalendar(displayed, LocalDate.parse(day), monthTasks, people, { month = it.toString() }, { day = it.toString() })
+    }
+    val editTask = tasks.firstOrNull { it.id == editingId }
+    if (editingId == "" || editTask != null) {
+        TaskEditor(editTask, day, onCancel = { editingId = null }, onSave = { task ->
+            if (editTask == null) dao.insert(task) else dao.update(task)
+            editingId = null
+        })
     }
     val header: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -102,22 +109,27 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
             people.filter { BirthdayDates.occurrence(it, LocalDate.parse(day).year).toString() == day }.forEach { Text("День рождения: " + it.name, color = MaterialTheme.colorScheme.primary) }
             Text(if (tasks.isEmpty()) "Нет задач" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}")
             LinearProgressIndicator(progress = { if (tasks.isEmpty()) 0f else tasks.count { it.completed }.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = draft, onValueChange = { draft = it }, label = { Text("Новая задача") }, modifier = Modifier.fillMaxWidth())
-            Button(enabled = draft.isNotBlank(), onClick = {
-                val task = Task(UUID.randomUUID().toString(), draft.trim(), day)
-                scope.launch { try { dao.insert(task); draft = ""; error = false } catch (e: Exception) { error = true } }
-            }) { Text("Добавить") }
-            if (error) Text("Не удалось сохранить задачу", color = MaterialTheme.colorScheme.error)
+            Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Приоритет:", Modifier.padding(top = 12.dp))
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { expanded = true }) { Text(if (priorityFilter == -1) "Все" else TaskPriorities.label(priorityFilter)) }
+                    DropdownMenu(expanded, { expanded = false }) {
+                        (-1..3).forEach { value -> DropdownMenuItem(text = { Text(if (value == -1) "Все" else TaskPriorities.label(value)) }, onClick = { priorityFilter = value; expanded = false }) }
+                    }
+                }
+            }
         }
     }
     val list: @Composable () -> Unit = {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tasks.filterNot { it.completed }, key = { it.id }) { task ->
-                Row { Checkbox(false, { scope.launch { dao.complete(task.id, true) } }); Text(task.title, Modifier.padding(top = 12.dp)) }
+            items(tasks.filter { !it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
+                TaskRow(task, { scope.launch { dao.complete(task.id, it) } }, { editingId = task.id })
             }
             item { TextButton(onClick = { showDone = !showDone }) { Text("Выполненные (${tasks.count { it.completed }})") } }
-            if (showDone) items(tasks.filter { it.completed }, key = { it.id }) { task ->
-                Row { Checkbox(true, { scope.launch { dao.complete(task.id, false) } }); Text(task.title, Modifier.padding(top = 12.dp)) }
+            if (showDone) items(tasks.filter { it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }, key = { it.id }) { task ->
+                TaskRow(task, { scope.launch { dao.complete(task.id, it) } }, { editingId = task.id })
             }
         }
     }

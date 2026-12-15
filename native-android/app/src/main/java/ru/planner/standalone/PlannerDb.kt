@@ -5,7 +5,7 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tasks")
-data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false)
+data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0)
 
 @Dao
 interface TaskDao {
@@ -13,12 +13,13 @@ interface TaskDao {
     fun observe(day: String): Flow<List<Task>>
     @Query("SELECT * FROM tasks WHERE day BETWEEN :start AND :end ORDER BY day")
     fun observeRange(start: String, end: String): Flow<List<Task>>
+    @Update suspend fun update(task: Task)
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(task: Task)
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class], version = 9, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class], version = 10, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
@@ -67,6 +68,12 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(8, 9) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS birthdays (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, month INTEGER NOT NULL, day INTEGER NOT NULL, year INTEGER, comment TEXT NOT NULL)")
+                }
+            }, object : androidx.room.migration.Migration(9, 10) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN time TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
                 }
             }).build().also { instance = it }
         }

@@ -1,0 +1,67 @@
+package ru.planner.standalone
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+object TaskPriorities {
+    fun label(value: Int) = when(value) { 3 -> "Высокий"; 2 -> "Средний"; 1 -> "Низкий"; else -> "Без приоритета" }
+    fun validTime(value: String): Boolean = value.isBlank() || (Regex("""\d{2}:\d{2}""").matches(value) && runCatching { LocalTime.parse(value) }.isSuccess)
+}
+
+@Composable
+fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
+    val color = when(task.priority) { 3 -> Color(0xFFB84A4A); 2 -> Color(0xFFC17B28); 1 -> Color(0xFF467B50); else -> MaterialTheme.colorScheme.outline }
+    Row(Modifier.fillMaxWidth()) {
+        Checkbox(task.completed, complete)
+        Column(Modifier.weight(1f).clickable(onClick = edit).padding(vertical = 8.dp)) {
+            Text(task.title, style = MaterialTheme.typography.titleMedium)
+            Text(listOf(task.time, TaskPriorities.label(task.priority)).filter { it.isNotBlank() }.joinToString(" · "), color = color)
+            if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task) -> Unit) {
+    var title by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
+    var description by rememberSaveable(task?.id) { mutableStateOf(task?.description.orEmpty()) }
+    var date by rememberSaveable(task?.id) { mutableStateOf(task?.day ?: day) }
+    var time by rememberSaveable(task?.id) { mutableStateOf(task?.time.orEmpty()) }
+    var priority by rememberSaveable(task?.id) { mutableIntStateOf(task?.priority ?: 0) }
+    var busy by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = { if (!busy) onCancel() }, title = { Text(if (task == null) "Новая задача" else "Редактирование") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text("Название") })
+                OutlinedTextField(description, { description = it }, enabled = !busy, label = { Text("Описание") })
+                OutlinedTextField(date, { date = it }, enabled = !busy, label = { Text("Дата (ГГГГ-ММ-ДД)") })
+                OutlinedTextField(time, { time = it }, enabled = !busy, label = { Text("Время (ЧЧ:ММ, необязательно)") })
+                (0..3).forEach { value -> FilterChip(priority == value, { priority = value }, enabled = !busy, label = { Text(TaskPriorities.label(value)) }) }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        }, confirmButton = {
+            TextButton(enabled = !busy && title.isNotBlank(), onClick = {
+                val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+                if (parsed == null || !TaskPriorities.validTime(time.trim())) error = "Проверь дату и время"
+                else {
+                    val saved = Task(task?.id ?: UUID.randomUUID().toString(), title.trim(), parsed.toString(), task?.completed ?: false, description, time.trim(), priority)
+                    busy = true
+                    scope.launch { try { onSave(saved) } catch (e: Exception) { error = "Не удалось сохранить" } finally { busy = false } }
+                }
+            }) { Text("Сохранить") }
+        }, dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("Отмена") } })
+}
