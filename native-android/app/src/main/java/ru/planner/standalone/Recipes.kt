@@ -40,9 +40,13 @@ interface RecipeDao {
 }
 
 @Composable
-fun Recipes(dao: RecipeDao, wide: Boolean) {
+fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
+    val lists by remember(shopping) { shopping.lists() }.collectAsStateWithLifecycle(emptyList())
+    var transfer by rememberSaveable { mutableStateOf(false) }
+    var target by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf("") }
@@ -108,6 +112,24 @@ fun Recipes(dao: RecipeDao, wide: Boolean) {
         error = ""
         editing = true
     }
+    if (transfer) AlertDialog(onDismissRequest = { if (!busy) transfer = false },
+        title = { Text("Добавить ингредиенты в покупки") },
+        text = { LazyColumn {
+            if (lists.isEmpty()) item { Text("Сначала создай список в разделе «Покупки».") }
+            items(lists, key = { it.id }) { list ->
+                Row { RadioButton(target == list.id, { target = list.id }); Text(list.title, Modifier.padding(top = 12.dp)) }
+            }
+            items(Ingredients.parse(ingredients)) { ingredient ->
+                Text(listOf(ingredient.title, ingredient.quantity, ingredient.unit).filter { it.isNotBlank() }.joinToString(" "))
+            }
+        } },
+        confirmButton = { TextButton(enabled = !busy && lists.any { it.id == target } && Ingredients.parse(ingredients).isNotEmpty(), onClick = {
+            val entries = Ingredients.parse(ingredients)
+            val listId = target
+            busy = true
+            scope.launch { try { shopping.addIngredients(listId, entries); transfer = false; message = "Ингредиенты добавлены"; error = "" } catch (e: Exception) { error = "Не удалось добавить ингредиенты"; transfer = false } finally { busy = false } }
+        }) { Text("Добавить") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { transfer = false }) { Text("Отмена") } })
     if (newGroup) AlertDialog(onDismissRequest = { newGroup = false }, title = { Text("Новая группа") },
         text = { OutlinedTextField(groupName, { groupName = it }, label = { Text("Название") }) },
         confirmButton = { TextButton(enabled = groupName.isNotBlank() && !busy, onClick = {
@@ -144,7 +166,8 @@ fun Recipes(dao: RecipeDao, wide: Boolean) {
                 OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Выбрать главное фото") }
             }
             item { OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(ingredients, { ingredients = it }, label = { Text("Ингредиенты, по одному на строку") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(ingredients, { ingredients = it }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
+            item { Text("Например: Мука; 500; г"); TextButton(enabled = !busy && Ingredients.parse(ingredients).isNotEmpty(), onClick = { target = ""; message = ""; transfer = true }) { Text("В список покупок") }; if (message.isNotBlank()) Text(message) }
             item { OutlinedTextField(steps, { steps = it }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }

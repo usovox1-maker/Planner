@@ -48,6 +48,26 @@ interface ShoppingDao {
         entries.forEach { addItem(it.copy(id = UUID.randomUUID().toString(), listId = target.id, bought = false)) }
     }
     @Insert suspend fun addItem(item: ShoppingItem)
+    @Update suspend fun updateItem(item: ShoppingItem)
+    @Transaction
+    suspend fun addIngredients(listId: String, ingredients: List<Ingredient>) {
+        val existing = snapshot(listId).filterNot { it.bought }.toMutableList()
+        for (ingredient in ingredients) {
+            val match = existing.firstNotNullOfOrNull { item ->
+                Ingredients.merge(Ingredient(item.title, item.quantity, item.unit), ingredient)?.let { item to it }
+            }
+            if (match != null) {
+                val updated = match.first.copy(quantity = match.second.quantity)
+                updateItem(updated)
+                existing[existing.indexOf(match.first)] = updated
+            } else {
+                val group = rememberedCategory(ProductCategories.key(ingredient.title)) ?: ProductCategories.suggest(ingredient.title)
+                val item = ShoppingItem(UUID.randomUUID().toString(), listId, ingredient.title, ingredient.quantity, ingredient.unit, group)
+                addItem(item)
+                existing.add(item)
+            }
+        }
+    }
     @Query("SELECT category FROM product_categories WHERE name = :name")
     suspend fun rememberedCategory(name: String): String?
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -46,7 +46,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     if (selected == 0) Plan(dao, wide)
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) Notes(notes, wide)
-                    else if (selected == 3) Recipes(recipes, wide)
+                    else if (selected == 3) Recipes(recipes, shopping, wide)
                     else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
                 }
             }
