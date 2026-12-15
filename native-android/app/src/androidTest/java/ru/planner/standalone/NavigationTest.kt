@@ -52,13 +52,14 @@ class NavigationTest {
         compose.activityRule.scenario.recreate()
         compose.onNode(hasText("Название") and hasSetTextAction()).assertTextContains(title)
         click("Сохранить")
-        compose.waitForIdle()
+        compose.waitUntil(15000){compose.onAllNodes(hasText("Название") and hasSetTextAction()).fetchSemanticsNodes().isEmpty()}
         compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText(title))
         compose.onNodeWithText(title).assertExists()
         capture("task-created")
         click(title)
         compose.onNode(hasText("Название") and hasSetTextAction()).performTextReplacement(title + " изменена")
         click("Сохранить")
+        compose.waitUntil(15000){compose.onAllNodes(hasText("Название") and hasSetTextAction()).fetchSemanticsNodes().isEmpty()}
         compose.waitUntil(10000) { compose.onAllNodesWithText(title + " изменена").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Поиск").performClick()
         field("Поиск по приложению", title)

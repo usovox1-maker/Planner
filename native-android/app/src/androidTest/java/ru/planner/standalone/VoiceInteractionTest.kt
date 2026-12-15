@@ -152,9 +152,10 @@ class VoiceInteractionTest {
         compose.waitUntil(10000){compose.onAllNodesWithText("А диктовка",substring=true).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithTag("quick-add").performClick()
         compose.runOnIdle { registry.spoken="молоко два литра хлеб огурцы";registry.canceled=false;registry.failLaunch=false }
-        microphone().performClick()
+        compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
         compose.onNodeWithTag("voice-start-system").performClick()
-        compose.waitUntil(10000){compose.onAllNodesWithText("Проверить покупки").fetchSemanticsNodes().isNotEmpty()}
+        compose.waitUntil(15000){compose.onAllNodesWithText("Проверить покупки").fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(1,registry.launches)
         compose.onNodeWithText("• молоко 2 л").assertExists()
         compose.onNodeWithText("• хлеб").assertExists()
         compose.onNodeWithText("• огурцы").assertExists()
