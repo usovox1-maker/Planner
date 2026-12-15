@@ -134,7 +134,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
                 dao.materialize(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString())
             }
             editingId = null
-        })
+        }, onStop = if (editTask != null && editTask.seriesId.isNotBlank()) ({ dao.stopSeries(editTask.seriesId, editTask.day); editingId = null }) else null)
     }
     val header: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

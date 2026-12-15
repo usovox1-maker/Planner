@@ -14,6 +14,16 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE day BETWEEN :start AND :end ORDER BY day")
     fun observeRange(start: String, end: String): Flow<List<Task>>
     @Query("SELECT * FROM task_series") suspend fun series(): List<TaskSeries>
+    @Query("SELECT * FROM task_series WHERE id = :id") suspend fun findSeries(id: String): TaskSeries?
+    @Update suspend fun updateSeries(series: TaskSeries)
+    @Query("DELETE FROM tasks WHERE seriesId = :id AND originalDay > :end AND day > :end AND completed = 0")
+    suspend fun removeFuture(id: String, end: String)
+    @Transaction suspend fun stopSeries(id: String, end: String) {
+        val series = findSeries(id) ?: return
+        val limit = if (series.end.isBlank()) end else minOf(series.end, end)
+        updateSeries(series.copy(end = limit))
+        removeFuture(id, limit)
+    }
     @Insert suspend fun insertSeries(series: TaskSeries)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertOccurrences(tasks: List<Task>)
     @Transaction suspend fun materialize(start: String, end: String) {
@@ -52,7 +62,7 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class], version = 11, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class], version = 12, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
@@ -113,6 +123,10 @@ abstract class PlannerDb : RoomDatabase() {
                     db.execSQL("ALTER TABLE tasks ADD COLUMN seriesId TEXT NOT NULL DEFAULT ''")
                     db.execSQL("ALTER TABLE tasks ADD COLUMN originalDay TEXT NOT NULL DEFAULT ''")
                     db.execSQL("CREATE TABLE IF NOT EXISTS task_series (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, time TEXT NOT NULL, priority INTEGER NOT NULL, start TEXT NOT NULL, rule TEXT NOT NULL)")
+                }
+            }, object : androidx.room.migration.Migration(11, 12) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE task_series ADD COLUMN end TEXT NOT NULL DEFAULT ''")
                 }
             }).build().also { instance = it }
         }

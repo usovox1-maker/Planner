@@ -36,17 +36,30 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
 }
 
 @Composable
-fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task, String) -> Unit) {
+fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task, String) -> Unit, onStop: (suspend () -> Unit)? = null) {
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
     var description by rememberSaveable(task?.id) { mutableStateOf(task?.description.orEmpty()) }
     var date by rememberSaveable(task?.id) { mutableStateOf(task?.day ?: day) }
     var time by rememberSaveable(task?.id) { mutableStateOf(task?.time.orEmpty()) }
     var priority by rememberSaveable(task?.id) { mutableIntStateOf(task?.priority ?: 0) }
     var rule by rememberSaveable { mutableStateOf("none") }
+    var confirmStop by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    AlertDialog(onDismissRequest = { if (!busy) onCancel() }, title = { Text(if (task == null) "Новая задача" else "Редактирование") },
+    if (confirmStop && onStop != null) AlertDialog(onDismissRequest = { if (!busy) confirmStop = false },
+        title = { Text("Остановить повторения?") },
+        text = { Text("Будущие невыполненные повторения после выбранной даты будут удалены. Выполненные записи сохранятся.") },
+        confirmButton = { TextButton(enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                try { onStop(); confirmStop = false }
+                catch (e: Exception) { error = "Не удалось остановить серию"; confirmStop = false }
+                finally { busy = false }
+            }
+        }) { Text("Остановить") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { confirmStop = false }) { Text("Отмена") } })
+    else AlertDialog(onDismissRequest = { if (!busy) onCancel() }, title = { Text(if (task == null) "Новая задача" else "Редактирование") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text("Название") })
@@ -58,6 +71,7 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
                     Text("Повторение")
                     Recurrences.rules.forEach { (value, label) -> FilterChip(rule == value, { rule = value }, enabled = !busy, label = { Text(label) }) }
                 } else if (task.seriesId.isNotBlank()) Text("Изменяется только это повторение")
+                if (onStop != null) TextButton(enabled = !busy, onClick = { confirmStop = true }) { Text("Остановить будущие повторения") }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
