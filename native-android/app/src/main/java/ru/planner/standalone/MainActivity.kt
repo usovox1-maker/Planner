@@ -62,10 +62,15 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
     var selected by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) selected = 3 }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjusted) {
     MaterialTheme(colorScheme = colors) {
-        Scaffold(containerColor = colors.background, bottomBar = {
+        Scaffold(containerColor = colors.background, topBar = {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { searchOpen = true }) { Text("Поиск") }
+            }
+        }, bottomBar = {
             NavigationBar { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
                 val name = sections[i]
                 NavigationBarItem(selected = selected == i, onClick = { selected = i }, icon = { Text(listOf("✓", "▤", "≡", "◇", "⋯")[i]) }, label = { Text(name) })
@@ -73,7 +78,8 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 val wide = maxWidth >= 600.dp
-                sectionState.SaveableStateProvider(selected) {
+                if (searchOpen) GlobalSearch(dao, shopping, notes, recipes, movies, birthdays) { searchOpen = false }
+                else sectionState.SaveableStateProvider(selected) {
                     if (selected == 0) Plan(dao, birthdays, wide)
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) NotesHome(notes, movies, wide)

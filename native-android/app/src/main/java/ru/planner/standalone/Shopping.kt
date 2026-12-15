@@ -32,6 +32,7 @@ data class PurchaseHistory(@PrimaryKey val itemId: String, val name: String, val
 
 @Dao
 interface ShoppingDao {
+    @Query("SELECT * FROM shopping_items ORDER BY title") fun allItems(): Flow<List<ShoppingItem>>
     @Query("SELECT * FROM shopping_lists ORDER BY title")
     fun lists(): Flow<List<ShoppingList>>
     @Query("SELECT * FROM shopping_items WHERE listId = :id ORDER BY bought, category, title")
