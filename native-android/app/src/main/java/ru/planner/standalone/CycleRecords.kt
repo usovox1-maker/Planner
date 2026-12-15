@@ -76,6 +76,7 @@ fun CycleRecords(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf(emptyList<CycleEntry>()) }
     var date by remember { mutableStateOf(LocalDate.now()) }
+    var month by remember { mutableStateOf(java.time.YearMonth.now()) }
     var bleeding by remember { mutableStateOf("Нет") }
     var symptoms by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -84,6 +85,7 @@ fun CycleRecords(modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf("") }
     fun select(day: LocalDate, records: List<CycleEntry>) {
         date = day
+        month = java.time.YearMonth.from(day)
         val entry = records.firstOrNull { it.date == day.toString() }
         bleeding = entry?.bleeding ?: "Нет"; symptoms = entry?.symptoms.orEmpty(); note = entry?.note.orEmpty()
     }
@@ -91,7 +93,11 @@ fun CycleRecords(modifier: Modifier = Modifier) {
         try { entries = withContext(Dispatchers.IO) { vault.read() }; select(date, entries); ready = true }
         catch (e: Exception) { error = "Не удалось открыть защищённые записи" }
     }
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val calendar: @Composable () -> Unit = {
+        CycleCalendar(month, date, entries, ready && !busy, { month = it }, { select(it, entries) })
+    }
+    val editor: @Composable (Modifier) -> Unit = { pane ->
+    LazyColumn(pane, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = ready && !busy, onClick = { select(date.minusDays(1), entries) }) { Text("‹") }
@@ -122,6 +128,16 @@ fun CycleRecords(modifier: Modifier = Modifier) {
         item { Text("История", style = MaterialTheme.typography.titleLarge) }
         items(entries.sortedByDescending { it.date }, key = { it.date }) { entry ->
             TextButton(enabled = !busy, onClick = { select(LocalDate.parse(entry.date), entries) }) { Text(entry.date + " · " + entry.bleeding) }
+        }
+    }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f)) { calendar() }
+            editor(Modifier.weight(1f))
+        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { calendar() }
+            item { editor(Modifier.height(520.dp)) }
         }
     }
 }
