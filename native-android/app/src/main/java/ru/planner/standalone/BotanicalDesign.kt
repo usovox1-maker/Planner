@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -69,7 +72,11 @@ internal fun BotanicalRail(dark: Boolean, destinations: List<Int>, selected: Int
                     modifier = Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("rail-$i")) {
                     Row(Modifier.padding(horizontal=8.dp, vertical=8.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                         Icon(painterResource(icons[i]), null, Modifier.size(22.dp))
-                        Text(AppearanceSettings.names[i], Modifier.weight(1f), style=MaterialTheme.typography.labelLarge, fontWeight=if(active)FontWeight.Bold else FontWeight.Medium)
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
+                            Text(AppearanceSettings.names[i], Modifier.weight(1f), style=MaterialTheme.typography.labelLarge,
+                                maxLines=1, softWrap=false, fontWeight=if(active)FontWeight.Bold else FontWeight.Medium)
+                        }
                     }
                 }
             }
