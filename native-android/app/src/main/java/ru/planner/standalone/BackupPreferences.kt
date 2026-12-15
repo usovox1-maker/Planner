@@ -11,7 +11,8 @@ internal object BackupPreferences {
     private val keys = mapOf(
         "appearance" to mapOf("theme" to "text", "scale" to "int", "order" to "text", "hidden" to "set"),
         "shopping_display" to mapOf("grouped" to "boolean", "order" to "text"),
-        "plan_settings" to mapOf("auto_move_overdue" to "boolean"),
+        "plan_settings" to mapOf("auto_move_overdue" to "boolean", "view_mode" to "text", "sort" to "text"),
+        "movie_display" to mapOf("layout" to "text", "sort" to "text", "genres" to "text"),
         "reminder_settings" to mapOf("birthday_time" to "text", "birthday_lead" to "int")
     )
     fun snapshot(context: Context) = JSONObject().apply {
@@ -26,9 +27,9 @@ internal object BackupPreferences {
         }
     }
     fun validate(source: JSONObject) {
-        require(source.keys().asSequence().toSet() == keys.keys)
+        require(source.keys().asSequence().toSet().all { it in keys } && (keys.keys - "movie_display").all { source.has(it) })
         for ((name, allowed) in keys) {
-            val objectValues = source.getJSONObject(name)
+            val objectValues = source.optJSONObject(name) ?: JSONObject()
             for (key in objectValues.keys()) {
                 val value = objectValues.get(key)
                 when (allowed[key]) {
@@ -56,7 +57,7 @@ internal object BackupPreferences {
             val source = JSONObject(pending)
             validate(source)
             for ((name, allowed) in keys) {
-                val values = source.getJSONObject(name)
+                val values = source.optJSONObject(name) ?: JSONObject()
                 val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
                 for (key in values.keys()) when (allowed[key]) {
                     "text" -> edit.putString(key, values.getString(key))

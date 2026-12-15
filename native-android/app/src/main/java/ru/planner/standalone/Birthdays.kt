@@ -54,7 +54,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
         name = person?.name.orEmpty(); day = person?.day?.toString().orEmpty(); month = person?.month?.toString().orEmpty()
         year = person?.year?.toString().orEmpty(); comment = person?.comment.orEmpty(); error = ""; editing = true
     }
-    LaunchedEffect(request) { if (request == "birthday") { if (!editing) open(null); consumeAdd() } }
+    LaunchedEffect(request,people) { if (request == "birthday") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:b:")) people.firstOrNull{it.id==request.removePrefix("open:b:")}?.let{query="";open(it);consumeAdd()} }
     BackHandler(enabled= !busy) { if(editing) editing=false else back() }
     LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onClick = { if (editing) editing = false else back() }, enabled = !busy) { Text("Назад") }; Text("Дни рождения", style = MaterialTheme.typography.headlineLarge) }

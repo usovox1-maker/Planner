@@ -5,11 +5,13 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tasks")
-data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0, @ColumnInfo(defaultValue = "''") val seriesId: String = "", @ColumnInfo(defaultValue = "''") val originalDay: String = "", @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
+data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0, @ColumnInfo(defaultValue = "''") val seriesId: String = "", @ColumnInfo(defaultValue = "''") val originalDay: String = "", @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "0") val createdAt: Long = 0, @ColumnInfo(defaultValue = "0") val remindMinutes: Int = 0)
 
 @Dao
 interface TaskDao {
     @Query("SELECT * FROM tasks WHERE deletedAt = 0 ORDER BY day DESC") fun allTasks(): Flow<List<Task>>
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND id = :id") suspend fun findTask(id: String): Task?
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND day BETWEEN :from AND :to AND completed = 0 AND remindMinutes >= 0") suspend fun reminderTasks(from: String, to: String): List<Task>
     @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND day = :day AND completed = 0") suspend fun pendingForDay(day: String): List<Task>
     @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND day = :day ORDER BY completed, title")
     fun observe(day: String): Flow<List<Task>>
@@ -33,7 +35,7 @@ interface TaskDao {
         val to = java.time.LocalDate.parse(end)
         for (series in series()) {
             insertOccurrences(Recurrences.between(series, from, to).map { date ->
-                Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString())
+                Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString(), createdAt = series.createdAt, remindMinutes = series.remindMinutes)
             })
         }
     }
@@ -44,14 +46,14 @@ interface TaskDao {
             while (!start.isAfter(end)) {
                 val last = minOf(start.plusDays(365), end)
                 insertOccurrences(Recurrences.between(series, start, last).map { date ->
-                    Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString())
+                    Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString(), createdAt = series.createdAt, remindMinutes = series.remindMinutes)
                 })
                 start = last.plusDays(1)
             }
         }
     }
-    @Transaction suspend fun createRecurring(task: Task, rule: String) {
-        val series = TaskSeries(task.id, task.title, task.description, task.time, task.priority, task.day, rule)
+    @Transaction suspend fun createRecurring(task: Task, rule: String, end: String = "", weekdays: Int = 0) {
+        val series = TaskSeries(task.id, task.title, task.description, task.time, task.priority, task.day, rule, end, weekdays, task.remindMinutes, task.createdAt)
         insertSeries(series)
         materialize(task.day, task.day)
     }
@@ -70,7 +72,7 @@ data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
 @Entity(tableName = "pending_restore_preferences")
 data class PendingRestorePreferences(@PrimaryKey val id: Int, val json: String)
 
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 17, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 18, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
@@ -158,6 +160,19 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(16, 17) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS pending_restore_preferences (id INTEGER NOT NULL PRIMARY KEY, json TEXT NOT NULL)")
+                }
+            }, object : androidx.room.migration.Migration(17, 18) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("UPDATE tasks SET createdAt = rowid")
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN remindMinutes INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE task_series ADD COLUMN weekdays INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE task_series ADD COLUMN remindMinutes INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE task_series ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("UPDATE task_series SET createdAt = rowid")
+                    db.execSQL("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE notes ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("UPDATE notes SET position = updatedAt")
                 }
             }).build().also { instance = it }
         }

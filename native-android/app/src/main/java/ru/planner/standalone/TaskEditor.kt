@@ -6,6 +6,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,13 +40,25 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
 }
 
 @Composable
-fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task, String) -> Unit, onStop: (suspend () -> Unit)? = null) {
+fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (Task, String, String, Int) -> Unit, onStop: (suspend () -> Unit)? = null, initialTime: String = "") {
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
     var description by rememberSaveable(task?.id) { mutableStateOf(task?.description.orEmpty()) }
     var date by rememberSaveable(task?.id) { mutableStateOf(task?.day ?: day) }
-    var time by rememberSaveable(task?.id) { mutableStateOf(task?.time.orEmpty()) }
+    var time by rememberSaveable(task?.id) { mutableStateOf(task?.time ?: initialTime) }
     var priority by rememberSaveable(task?.id) { mutableIntStateOf(task?.priority ?: 0) }
     var rule by rememberSaveable { mutableStateOf("none") }
+    var end by rememberSaveable { mutableStateOf("") }
+    var weekdays by rememberSaveable { mutableIntStateOf(0) }
+    var remind by rememberSaveable { mutableIntStateOf(task?.remindMinutes ?: -1) }
+    val context = LocalContext.current
+    fun pickDate(current:String, change:(String)->Unit) {
+        val d=runCatching{LocalDate.parse(current)}.getOrDefault(LocalDate.now())
+        android.app.DatePickerDialog(context,{_,y,m,dd->change(LocalDate.of(y,m+1,dd).toString())},d.year,d.monthValue-1,d.dayOfMonth).show()
+    }
+    fun pickTime() {
+        val t=runCatching{LocalTime.parse(time)}.getOrDefault(LocalTime.now())
+        android.app.TimePickerDialog(context,{_,h,m->time=LocalTime.of(h,m).toString()},t.hour,t.minute,true).show()
+    }
     var confirmStop by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
@@ -66,25 +80,56 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, enabled = !busy, label = { Text("Название") })
                 OutlinedTextField(description, { description = it }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { spoken -> description = if (description.isBlank()) spoken else description + " " + spoken } }, enabled = !busy, label = { Text("Описание") })
-                OutlinedTextField(date, { date = it }, enabled = !busy, label = { Text("Дата (ГГГГ-ММ-ДД)") })
-                OutlinedTextField(time, { time = it }, enabled = !busy, label = { Text("Время (ЧЧ:ММ, необязательно)") })
-                (0..3).forEach { value -> FilterChip(priority == value, { priority = value }, enabled = !busy, label = { Text(TaskPriorities.label(value)) }) }
+                Text("Дата и время",style=MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick={pickDate(date){date=it}},modifier=Modifier.weight(1f),enabled=!busy,contentPadding=PaddingValues(6.dp)){Text(runCatching{LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.getOrDefault(date))}
+                    OutlinedButton(onClick={pickTime()},modifier=Modifier.weight(1f),enabled=!busy,contentPadding=PaddingValues(6.dp)){Text(time.ifBlank{"Без времени"})}
+                }
+                if(time.isNotBlank()) TextButton(onClick={time="";remind=-1}){Text("Убрать время")}
+                CompactChoice("Приоритет",priority.toString(),(0..3).map{it.toString() to TaskPriorities.label(it)},!busy){priority=it.toInt()}
                 if (task == null) {
-                    Text("Повторение")
-                    Recurrences.rules.forEach { (value, label) -> FilterChip(rule == value, { rule = value }, enabled = !busy, label = { Text(label) }) }
+                    CompactChoice("Повторение",rule,Recurrences.rules,!busy){rule=it;if(it=="none")end=""}
+                    if(rule=="days") {
+                        listOf(listOf("Пн","Вт","Ср","Чт"),listOf("Пт","Сб","Вс")).forEachIndexed { row, days ->
+                            Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) { days.forEachIndexed { i, label ->
+                                val bit=1 shl (row*4+i)
+                                FilterChip(weekdays and bit != 0,{weekdays=weekdays xor bit},label={Text(label)},modifier=Modifier.weight(1f))
+                            } }
+                        }
+                    }
+                    if(rule!="none") {
+                        OutlinedButton(onClick={pickDate(end.ifBlank{date}){end=it}},modifier=Modifier.fillMaxWidth(),enabled=!busy){Text(if(end.isBlank())"Окончание: бессрочно" else "До $end")}
+                        if(end.isNotBlank()) TextButton(onClick={end=""}){Text("Без срока")}
+                    }
                 } else if (task.seriesId.isNotBlank()) Text("Изменяется только это повторение")
+                if(time.isNotBlank()) CompactChoice("Напоминание",remind.toString(),listOf("-1" to "Нет","0" to "В указанное время","5" to "За 5 минут","15" to "За 15 минут","30" to "За 30 минут","60" to "За час","1440" to "За сутки"),!busy){remind=it.toInt()}
                 if (onStop != null) TextButton(enabled = !busy, onClick = { confirmStop = true }) { Text("Остановить будущие повторения") }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
             TextButton(enabled = !busy && title.isNotBlank(), onClick = {
                 val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
-                if (parsed == null || !TaskPriorities.validTime(time.trim())) error = "Проверь дату и время"
+                if (parsed == null || !TaskPriorities.validTime(time.trim()) || (end.isNotBlank() && end < date) || (rule=="days" && weekdays==0)) error = "Проверьте дату, время и повторение"
                 else {
-                    val saved = Task(task?.id ?: UUID.randomUUID().toString(), title.trim(), parsed.toString(), task?.completed ?: false, description, time.trim(), priority, task?.seriesId.orEmpty(), task?.originalDay.orEmpty())
+                    val saved = Task(task?.id ?: UUID.randomUUID().toString(), title.trim(), parsed.toString(), task?.completed ?: false, description, time.trim(), priority, task?.seriesId.orEmpty(), task?.originalDay.orEmpty(), createdAt=task?.createdAt ?: System.currentTimeMillis(), remindMinutes=if(time.isBlank()) -1 else remind)
                     busy = true
-                    scope.launch { try { onSave(saved, rule) } catch (e: Exception) { error = "Не удалось сохранить" } finally { busy = false } }
+                    scope.launch { try { onSave(saved, rule, end, weekdays) } catch (e: Exception) { error = "Не удалось сохранить" } finally { busy = false } }
                 }
             }) { Text("Сохранить") }
         }, dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("Отмена") } })
+}
+
+
+@Composable
+internal fun CompactChoice(label:String, value:String, options:List<Pair<String,String>>, enabled:Boolean=true, change:(String)->Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Text(label,style=MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(onClick={expanded=true},enabled=enabled,modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)) {
+                Text(options.firstOrNull{it.first==value}?.second.orEmpty(),Modifier.weight(1f)); Text("▾")
+            }
+            DropdownMenu(expanded,{expanded=false}){options.forEach { (v,t)->DropdownMenuItem(text={Text(t)},onClick={expanded=false;change(v)}) }}
+        }
+    }
 }

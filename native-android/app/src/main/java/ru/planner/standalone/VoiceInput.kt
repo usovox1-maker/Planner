@@ -24,8 +24,24 @@ object VoiceProducts {
         if (values.zipWithNext().any { (a,b) -> a <= b || a < 20 }) return raw
         return values.sum().toString()
     }
-    fun parse(text: String): List<Ingredient> = text.split(Regex("""[;\n]|,(?!\d)|\s+и\s+"""))
-        .map { it.trim() }.filter { it.isNotBlank() }.map { line ->
-            Ingredients.importedLine(phrase.replace(line) { quantity(it.groupValues[1]) })
+    // Recognition engines often omit punctuation. Split at known product nouns or after a complete amount,
+    // never split an unknown compound name just because it contains a number.
+    private val productNoun = Regex("""(?iu)(молоко|яйца|яйцо|хлеб|батон|помидоры?|томаты?|огурцы?|огурец|картофель|картошка|морковь|лук|яблоки?|бананы?|капуста|лимоны?|груши?|чеснок|кефир|творог|сметана|йогурт|сыр|сливки|курица|говядина|свинина|фарш|рыба|рис|гречка|макароны|мука|сахар|соль|чай|кофе|сок|вода|масло)""")
+    private val amountOnly=Regex("""^\d+(?:[.,]\d+)?\s*(?:$unit)$""",RegexOption.IGNORE_CASE)
+    private val amountEnd=Regex("""\d+(?:[.,]\d+)?\s*(?:$unit)$""",RegexOption.IGNORE_CASE)
+    fun parse(text: String): List<Ingredient> {
+        val normalized=phrase.replace(text) { quantity(it.groupValues[1]) }
+        return normalized.split(Regex("""[;\n]|,(?!\d)|\s+и\s+""",RegexOption.IGNORE_CASE)).flatMap { chunk ->
+            val result=mutableListOf<String>()
+            var current=""
+            for(token in chunk.trim().split(Regex("""\s+""")).filter{it.isNotBlank()}){
+                if(productNoun.matches(token.trimEnd('.')) && current.isNotBlank() && !amountOnly.matches(current)
+                    && (current.split(' ').any{productNoun.matches(it)} || amountEnd.containsMatchIn(current))){
+                    result.add(current);current=token
+                } else current=if(current.isBlank())token else "$current $token"
+            }
+            if(current.isNotBlank())result.add(current)
+            result.map{Ingredients.importedLine(it)}
         }
+    }
 }

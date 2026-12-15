@@ -62,7 +62,13 @@ internal object CycleStats {
 }
 internal data class CycleEstimate(val runs: List<List<LocalDate>>, val length:Int, val duration:Int,val start:LocalDate?,val next:LocalDate?,val basedOnHistory:Boolean) {
     val ovulation get() = next?.minusDays(14)
-    fun expected(day:LocalDate) = next?.let { !day.isBefore(it) && day.isBefore(it.plusDays(duration.toLong())) } ?: false
+    fun nextOnOrAfter(day:LocalDate):LocalDate? = next?.let { first ->
+        if(day<=first) first else first.plusDays(((ChronoUnit.DAYS.between(first,day)+length-1)/length)*length)
+    }
+    fun expected(day:LocalDate) = next?.let { first ->
+        val delta=ChronoUnit.DAYS.between(first,day)
+        delta>=0 && delta % length < duration
+    } ?: false
     fun fertile(day:LocalDate) = ovulation?.let { !day.isBefore(it.minusDays(5)) && !day.isAfter(it.plusDays(1)) } ?: false
 }
 internal val cycleLocale = Locale.forLanguageTag("ru")
@@ -94,7 +100,6 @@ internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<
                         val expected = !marked && estimate.expected(day)
                         val ovulation = !marked && !expected && day==estimate.ovulation
                         val fertile = !marked && !expected && estimate.fertile(day)
-                        val noted = entry?.let { it.symptoms.isNotBlank() || it.note.isNotBlank() } == true
                         val color = when { marked -> Color.White; expected -> periodColor; ovulation || fertile -> blue; else -> MaterialTheme.colorScheme.onSurface }
                         val outline = when { day==selected -> MaterialTheme.colorScheme.primary; expected -> periodColor; ovulation || fertile -> blue; else -> MaterialTheme.colorScheme.outlineVariant }
                         val shape = RoundedCornerShape(9.dp)
@@ -102,17 +107,17 @@ internal fun CycleCalendar(month: YearMonth, selected: LocalDate, entries: List<
                             val w=1.5.dp.toPx()
                             drawRoundRect(outline,topLeft=Offset(w/2,w/2),size=Size(size.width-w,size.height-w),cornerRadius=CornerRadius(9.dp.toPx()),style=Stroke(w,pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))
                         } else Modifier.border(if(day==selected||ovulation) 2.dp else 1.dp,outline,shape)
-                        val description=cycleDate(day)+when{marked->", отмеченные месячные";expected->", ожидаемые месячные";ovulation->", предполагаемая овуляция";fertile->", предполагаемый фертильный день";else->""}+if(noted)", есть запись" else ""
-                        Column(Modifier.weight(1f).heightIn(min=52.dp).background(if(marked) periodColor else MaterialTheme.colorScheme.surface,shape).then(borderModifier).semantics{contentDescription=description}.clickable(enabled=enabled){select(day)}.padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        val description=cycleDate(day)+when{marked->", отмеченные месячные";expected->", ожидаемые месячные";ovulation->", предполагаемая овуляция";fertile->", предполагаемый фертильный день";else->""}
+                        Column(Modifier.weight(1f).heightIn(min=52.dp).background(if(marked) periodColor else if(expected) periodColor.copy(alpha=.18f) else MaterialTheme.colorScheme.surface,shape).then(borderModifier).semantics{contentDescription=description}.clickable(enabled=enabled){select(day)}.padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                             Text(n.toString(),color=color,style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold)
-                            if(marked) Icon(painterResource(R.drawable.ic_cycle_drop),null,tint=Color.White,modifier=Modifier.size(14.dp)) else Text(when{expected->"○";ovulation->"О";fertile->"•";noted->"✎";else->" "},color=color,style=MaterialTheme.typography.labelSmall,maxLines=1)
+                            if(marked) Icon(painterResource(R.drawable.ic_cycle_drop),null,tint=Color.White,modifier=Modifier.size(14.dp)) else Text(when{expected->"○";ovulation->"О";fertile->"•";else->" "},color=color,style=MaterialTheme.typography.labelSmall,maxLines=1)
                         }
                     }
                 }
             }
         }
         Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            listOf("●" to "Месячные — отмеченные дни","○" to "Ожидаемые месячные","•" to "Фертильные дни (примерно)","О" to "Овуляция (примерно)","✎" to "Есть заметка или самочувствие").forEachIndexed { i,(symbol,label) ->
+            listOf("●" to "Месячные — отмеченные дни","○" to "Ожидаемые месячные","•" to "Фертильные дни (примерно)","О" to "Овуляция (примерно)").forEachIndexed { i,(symbol,label) ->
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text(symbol,color=if(i<2) periodColor else if(i<4) blue else MaterialTheme.colorScheme.onSurface,modifier=Modifier.width(28.dp),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
                     Text(label,style=MaterialTheme.typography.bodyMedium)

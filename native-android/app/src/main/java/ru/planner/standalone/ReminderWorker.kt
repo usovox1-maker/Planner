@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.*
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -29,10 +30,15 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val settings = context.getSharedPreferences("reminder_settings", Context.MODE_PRIVATE)
             val birthdayTime = runCatching { LocalTime.parse(settings.getString("birthday_time", "09:00")) }.getOrDefault(LocalTime.of(9, 0))
             val lead = settings.getInt("birthday_lead", 0).coerceIn(0, 7)
-            val pending = db.tasks().pendingForDay(today.toString())
-            val future = pending.mapNotNull { runCatching { LocalTime.parse(it.time) }.getOrNull() }.filter { it.isAfter(now) }.toMutableList()
-            if (birthdayTime.isAfter(now)) future.add(birthdayTime)
-            ReminderAlarm.next(context, future.minOrNull()?.let { today.atTime(it) } ?: today.plusDays(1).atStartOfDay())
+            db.tasks().materialize(today.toString(), today.plusDays(2).toString())
+            val pending = db.tasks().reminderTasks(today.toString(),today.plusDays(2).toString())
+            val nowDate= today.atTime(now)
+            val schedule=pending.mapNotNull { task ->
+                runCatching { task to LocalDate.parse(task.day).atTime(LocalTime.parse(task.time)).minusMinutes(task.remindMinutes.toLong()) }.getOrNull()
+            }
+            val future=schedule.map{it.second}.filter{it.isAfter(nowDate)}.toMutableList()
+            if (birthdayTime.isAfter(now)) future.add(today.atTime(birthdayTime))
+            ReminderAlarm.next(context, minOf(future.minOrNull() ?: today.plusDays(1).atStartOfDay(),today.plusDays(1).atStartOfDay()))
             PlannerWidgets.refresh(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel("planner_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
@@ -50,9 +56,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 delivered.add(id)
                 prefs.edit().putString("day", today.toString()).putStringSet("ids", delivered.toSet()).commit()
             }
-            for (task in pending) {
-                val time = runCatching { LocalTime.parse(task.time) }.getOrNull() ?: continue
-                if (!now.isBefore(time)) send("task:" + task.id, "Напоминание о задаче", task.title)
+            for ((task, at) in schedule) {
+                // Deliver each due alert once on its intended calendar day.
+                if (at.toLocalDate()==today && !nowDate.isBefore(at)) send("task:" + task.id, "Напоминание о задаче", task.title)
             }
             if (!now.isBefore(birthdayTime)) for (person in db.birthdays().all()) {
                 val next = BirthdayDates.next(person, today)

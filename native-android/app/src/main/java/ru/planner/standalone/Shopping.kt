@@ -159,9 +159,9 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var error by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    DisposableEffect(activity,storeMode) {
-        if (storeMode) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { if (storeMode) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    DisposableEffect(activity) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     fun openProduct(item: ShoppingItem? = null, listId: String = current?.id.orEmpty()) {
         if (listId.isBlank()) { listTitle = ""; repeatId = ""; addAfterList = true; listDialog = true; return }
@@ -169,8 +169,10 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
         title=item?.title.orEmpty(); quantity=item?.quantity.orEmpty(); unit=item?.unit.orEmpty(); category=item?.category.orEmpty()
         error=""; productDialog=true
     }
-    LaunchedEffect(request) {
-        if (request == "purchase") { storeMode = false; showHistory = false; showSettings = false; openProduct(); consumeAdd() }
+    LaunchedEffect(request, lists) {
+        if(request.startsWith("open:p:")) { dao.findItem(request.removePrefix("open:p:"))?.let { selected=it.listId; showHistory=false;showSettings=false;storeMode=false;openProduct(it,it.listId) };consumeAdd() }
+        else if(request.startsWith("open:l:")) { selected=request.removePrefix("open:l:");showHistory=false;showSettings=false;productQuery="";consumeAdd() }
+        else if (request == "purchase") { storeMode = false; showHistory = false; showSettings = false; openProduct(); consumeAdd() }
     }
     BackHandler(enabled = storeMode || showHistory || showSettings) { storeMode = false; showHistory = false; showSettings = false }
     fun execute(action: suspend () -> Unit) {
@@ -197,7 +199,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 var choose by remember { mutableStateOf(false) }
                 Box { TextButton(onClick={choose=true}) { Text("Список: "+lists.firstOrNull{it.id==targetId}?.title.orEmpty()) }; DropdownMenu(choose,{choose=false}) { lists.forEach { list -> DropdownMenuItem(text={Text(list.title)},onClick={targetId=list.id;choose=false}) } } }
             }
-            OutlinedTextField(title,{title=it},label={Text("Продукт")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { title=it }})
+            OutlinedTextField(title,{title=it},label={Text("Продукт")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { if(editingId.isBlank()){voicePreview=it;voiceOpen=true}else title=it }})
             if (editingId.isBlank()) Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) { VoiceInput { voicePreview=it;voiceOpen=true }; Text("Продиктовать несколько покупок") }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(quantity,{quantity=it},label={Text("Количество")},modifier=Modifier.weight(1f));OutlinedTextField(unit,{unit=it},label={Text("Единица")},modifier=Modifier.weight(1f))}
             OutlinedTextField(category,{category=it},label={Text("Группа (автоматически)")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { category=it }})
@@ -216,10 +218,16 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     if(voiceOpen) AlertDialog(onDismissRequest={voiceOpen=false},title={Text("Проверить покупки")},text={Column(Modifier.verticalScroll(rememberScrollState())) {
         Text("Разделите продукты запятыми. Исправьте при необходимости перед сохранением.")
         OutlinedTextField(voicePreview,{voicePreview=it},modifier=Modifier.fillMaxWidth())
-        VoiceProducts.parse(voicePreview).forEach{ Text(listOf(it.title,it.quantity,it.unit).filter{v->v.isNotBlank()}.joinToString(" ")) }
+        val entries=VoiceProducts.parse(voicePreview)
+        val categories=remember(entries){mutableStateMapOf<String,String>()}
+        LaunchedEffect(entries){entries.forEach{categories[it.title]=dao.rememberedCategory(ProductCategories.key(it.title))?:ProductCategories.suggest(it.title)}}
+        entries.groupBy{categories[it.title]?:ProductCategories.suggest(it.title)}.forEach{(group,items)->
+            Text(group,style=MaterialTheme.typography.titleMedium)
+            items.forEach{ Text("• "+listOf(it.title,it.quantity,it.unit).filter{v->v.isNotBlank()}.joinToString(" ")) }
+        }
     }},confirmButton={TextButton(enabled=!busy&&targetId.isNotBlank()&&VoiceProducts.parse(voicePreview).isNotEmpty(),onClick={
         val entries=VoiceProducts.parse(voicePreview);val list=targetId
-        execute { dao.addIngredients(list,entries);selected=list;voiceOpen=false;productDialog=false;voicePreview="" }
+        execute { dao.addIngredients(list,entries);grouped=true;prefs.edit().putBoolean("grouped",true).apply();selected=list;voiceOpen=false;productDialog=false;voicePreview="" }
     }){Text("Добавить")}},dismissButton={TextButton(onClick={voiceOpen=false}){Text("Отмена")}})
     if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить историю покупок?")},text={Text("Сами списки останутся без изменений.")},confirmButton={TextButton(enabled=!busy,onClick={execute{dao.clearHistory();confirmClear=false}}){Text("Очистить")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
     fun LazyListScope.controls() {

@@ -65,6 +65,9 @@ class NavigationTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText(title + " изменена").fetchSemanticsNodes().isNotEmpty() }
         click(title + " изменена")
         click("Открыть раздел")
+        compose.waitUntil(10000){compose.onAllNodesWithText("Редактирование").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNode(hasText("Название") and hasSetTextAction()).assertTextContains(title+" изменена")
+        click("Отмена")
         compose.onNodeWithTag("plan-tasks").performScrollToIndex(0)
         compose.onNodeWithTag("day-progress").assertExists()
     }
@@ -123,6 +126,31 @@ class NavigationTest {
         click("Назад")
         click("Цикл · защищённый раздел")
         compose.onNodeWithText("PIN-код").assertExists()
+    }
+    @Test fun planViewsAndStoreScreen() {
+        click("План")
+        click("Неделя")
+        compose.onNodeWithText("План на неделю").assertExists()
+        click("Месяц")
+        compose.onNodeWithText("План на месяц").assertExists()
+        click("День")
+        compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText("По часам"))
+        click("По часам")
+        compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText("09:00"))
+        compose.onNodeWithText("09:00").assertExists()
+        click("Покупки")
+        compose.waitUntil(10000){compose.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0}
+        click("План")
+        compose.waitUntil(10000){compose.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON == 0}
+    }
+    @Test fun movieQuickAddAndViewSwitch() {
+        click("Заметки")
+        click("Фильмы")
+        click("Галерея")
+        click("Список")
+        compose.onNodeWithTag("quick-add").performClick()
+        compose.onNodeWithText("Карточка фильма").assertExists()
+        click("Отмена")
     }
     @Test fun movieImportActionIsVisibleAndValidatesLink() {
         click("Заметки")

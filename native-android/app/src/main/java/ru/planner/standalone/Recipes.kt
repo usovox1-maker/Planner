@@ -192,7 +192,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         error = ""
         editing = true
     }
-    LaunchedEffect(request) { if (request == "recipe") { if (!editing) open(null); consumeAdd() } }
+    LaunchedEffect(request,recipes) { if (request == "recipe") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:r:")) recipes.firstOrNull{it.id==request.removePrefix("open:r:")}?.let{filter=it.groupId.orEmpty();query="";open(it);consumeAdd()} }
     BackHandler(enabled = editing && !busy && !importDialog && !transfer) { editing = false }
     LaunchedEffect(sharedUrl, editing, busy) {
         if (sharedUrl.isNotBlank() && !editing && !busy) {

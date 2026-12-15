@@ -63,6 +63,14 @@ internal class CycleVault(context: Context) {
         require(readAll().none { it.date == entry.date && it.deletedAt > 0 }) { "Restore or remove trashed date first" }
         write(readAll().filterNot { it.date == entry.date } + entry); removeLegacyAfterCommit()
     }
+    fun savePeriod(start: LocalDate, duration: Int) = synchronized(lock) {
+        val all=readAll()
+        val days=(0 until duration.coerceIn(1,14)).map{start.plusDays(it.toLong()).toString()}.toSet()
+        require(all.none{it.date in days && it.deletedAt>0}) { "Restore or remove trashed dates first" }
+        val records=all.associateBy{it.date}
+        val added=days.map{d->records[d]?.let{it.copy(bleeding=if(it.bleeding=="Нет")"Средняя" else it.bleeding)} ?: CycleEntry(d,"Средняя","","")}
+        write(all.filterNot{it.date in days}+added);removeLegacyAfterCommit()
+    }
     fun trashed(now: Long): List<CycleEntry> = synchronized(lock) {
         val all = readAll()
         val retained = all.filter { it.deletedAt == 0L || it.deletedAt > TrashRetention.cutoff(now) }
@@ -128,8 +136,8 @@ internal fun cycleProjection(context:Context,today:LocalDate):CycleProjection {
     val options=vault.options()
     if(!options.showPlan && options.reminder<0)return CycleProjection()
     val estimate=CycleStats.estimate(vault.read(),options,today)
-    val next=estimate.next?:return CycleProjection()
-    val dates=if(options.showPlan && !next.isBefore(today.minusDays(options.duration.toLong()))) (0 until estimate.duration).map{next.plusDays(it.toLong())}.toSet() else emptySet()
+    val next=estimate.nextOnOrAfter(today)?:return CycleProjection()
+    val dates=if(options.showPlan) (0..365).map{today.plusDays(it.toLong())}.filter{estimate.expected(it)}.toSet() else emptySet()
     val remind=options.reminder>=0 && !today.isBefore(next.minusDays(options.reminder.toLong())) && !today.isAfter(next)
     return CycleProjection(dates,remind)
 }
@@ -146,8 +154,6 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
     var date by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(java.time.YearMonth.now()) }
     var bleeding by remember { mutableStateOf("Нет") }
-    var symptoms by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
     var trashOpen by remember { mutableStateOf(trashInitiallyOpen) }
     var trashEntries by remember { mutableStateOf(emptyList<CycleEntry>()) }
     var confirmPurge by remember { mutableStateOf<String?>(null) }
@@ -158,7 +164,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         date = day
         month = java.time.YearMonth.from(day)
         val entry = records.firstOrNull { it.date == day.toString() }
-        bleeding = entry?.bleeding ?: "Нет"; symptoms = entry?.symptoms.orEmpty(); note = entry?.note.orEmpty()
+        bleeding = entry?.bleeding ?: "Нет"
     }
     LaunchedEffect(vault) {
         try { entries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()); vault.read() }; options = withContext(Dispatchers.IO) { vault.options() }; select(date, entries); ready = true }
@@ -218,7 +224,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
             val markedToday=entries.any{it.date==today.toString()&&it.bleeding!="Нет"}
             Text(if(start==null) "Отметьте первый день месячных" else "День цикла " + (java.time.temporal.ChronoUnit.DAYS.between(start,today)+1) + if(markedToday) ", месячные" else "",style=MaterialTheme.typography.titleMedium)
             Text("Следующие",style=MaterialTheme.typography.labelLarge)
-            val next=estimate.next
+            val next=estimate.nextOnOrAfter(today)
             Text(if(next==null) "Пока нет данных" else if(next<today) "Ожидаемая дата прошла — отметьте новый цикл" else "Примерно " + cycleDate(next) + ", через " + java.time.temporal.ChronoUnit.DAYS.between(today,next) + " дн.",style=MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 Column(Modifier.weight(1f)){Text("Средний цикл");Text("${estimate.length} дней",style=MaterialTheme.typography.titleLarge)}
@@ -258,11 +264,17 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         listOf("Нет", "Слабая", "Средняя", "Обильная").forEach { value ->
             FilterChip(bleeding == value, { bleeding = value }, enabled = ready && !busy, label = { Text(value) })
         }
-        run { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { PrivateVoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
-        run { OutlinedTextField(note, { note = it }, trailingIcon = { PrivateVoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
+        PlannerButton(enabled=ready&&!busy&&!date.isAfter(today),onClick={
+            busy=true
+            scope.launch {
+                try { entries=withContext(Dispatchers.IO){vault.savePeriod(date,estimate.duration);vault.read()}; select(date,entries);editorOpen=false;error="" }
+                catch(e:Exception){error="Не удалось отметить месячные. Проверьте защищённую корзину."}
+                finally{busy=false}
+            }
+        },modifier=Modifier.fillMaxWidth()){Text("Первый день месячных · заполнить ${estimate.duration} дн.")}
         run {
             PlannerButton(enabled = ready && !busy, onClick = {
-                val entry = CycleEntry(date.toString(), bleeding, symptoms, note)
+                val previous=entries.firstOrNull{it.date==date.toString()}; val entry = CycleEntry(date.toString(), bleeding, previous?.symptoms.orEmpty(), previous?.note.orEmpty())
                 busy = true
                 scope.launch {
                     try {

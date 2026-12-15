@@ -1,6 +1,12 @@
 package ru.planner.standalone
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -36,15 +42,14 @@ interface MovieDao {
 }
 
 @Composable
-fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
-    var films by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(request) { when (request) { "movie" -> films=true; "note" -> films=false; "show-movies" -> {films=true;consumeAdd()}; "show-notes" -> {films=false;consumeAdd()}; else -> Unit } }
+fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, films: Boolean = false, chooseFilms:(Boolean)->Unit={}) {
+    LaunchedEffect(request) { when { request=="movie" || request.startsWith("open:m:")->chooseFilms(true); request=="note" || request.startsWith("open:n:")->chooseFilms(false); request=="show-movies"->{chooseFilms(true);consumeAdd()};request=="show-notes"->{chooseFilms(false);consumeAdd()} } }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column {
         Row {
-            FilterChip(!films, { films = false }, label = { Text("Заметки") })
+            FilterChip(!films, { chooseFilms(false) }, label = { Text("Заметки") })
             Spacer(Modifier.width(8.dp))
-            FilterChip(films, { films = true }, label = { Text("Фильмы") })
+            FilterChip(films, { chooseFilms(true) }, label = { Text("Фильмы") })
         }
         Box(Modifier.weight(1f)) {
             holder.SaveableStateProvider(films) {
@@ -75,6 +80,15 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     var error by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val prefs=remember { context.getSharedPreferences("movie_display",android.content.Context.MODE_PRIVATE) }
+    var layout by rememberSaveable { mutableStateOf(prefs.getString("layout","list") ?: "list") }
+    var sort by rememberSaveable { mutableStateOf(prefs.getString("sort","title") ?: "title") }
+    var genreFilter by rememberSaveable { mutableStateOf("") }
+    var customGenres by rememberSaveable { mutableStateOf(prefs.getString("genres","").orEmpty()) }
+    var newGenre by rememberSaveable { mutableStateOf(false) }
+    var genreName by rememberSaveable { mutableStateOf("") }
+    val genreOptions=(movies.flatMap{movieGenres(it.genre)}+movieGenres(customGenres)).distinct().sorted()
+    var trashTarget by remember { mutableStateOf<Movie?>(null) }
     var poster by rememberSaveable { mutableStateOf("") }
     var importing by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable { mutableStateOf("") }
@@ -85,7 +99,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
         poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
     }
-    LaunchedEffect(request) { if (request == "movie") { if (!editing) open(null); consumeAdd() } }
+    LaunchedEffect(request,movies) { if (request == "movie") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:m:")) movies.firstOrNull{it.id==request.removePrefix("open:m:")}?.let{query="";filter="";genreFilter="";open(it);consumeAdd()} }
     BackHandler(enabled = editing && !busy && !importing) { editing = false }
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
         title = { Text("Импорт фильма по ссылке") },
@@ -119,29 +133,80 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         dismissButton = { TextButton(enabled = !busy, onClick = { importing = false; error = "" }) { Text("Отмена") } })
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
-    val listing: @Composable () -> Unit = {
-        LazyColumn(state = listingScroll, modifier = Modifier.testTag("movie-list"), contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Фильмы", style = MaterialTheme.typography.headlineLarge) }
-            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск фильмов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
-            item { PlannerCard {
-                Text("Добавление фильма", style = MaterialTheme.typography.titleMedium)
-                PlannerButton(enabled = !editing && !busy, onClick = { url = ""; error = ""; importing = true }, modifier = Modifier.fillMaxWidth().testTag("movie-import-link")) { Text("Импорт по ссылке") }
-                OutlinedButton(enabled = !editing && !busy, onClick = { open(null) }, modifier = Modifier.fillMaxWidth()) { Text("Добавить фильм") }
-            } }
-            item { FilterChip(filter.isBlank(), { filter = "" }, label = { Text("Все фильмы") }) }
-            items(statuses) { value -> FilterChip(filter == value, { filter = value }, label = { Text(value) }) }
-            val visible = movies.filter { (filter.isBlank() || it.status == filter) && (it.title.contains(query, true) || it.genre.contains(query, true)) }
-            if (visible.isEmpty()) item { EmptyState("Нет фильмов", "Добавьте фильм или импортируйте по ссылке.") }
-            items(visible, key = { it.id }) { movie ->
-                OutlinedButton(enabled = !editing, onClick = { open(movie) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth()) {
-                        MoviePoster(movie.poster)
-                        Text(movie.title, style = MaterialTheme.typography.titleMedium)
-                        Text(listOf(movie.year, movie.status).filter { it.isNotBlank() }.joinToString(" · "))
-                        if (movie.watchedAt.isNotBlank()) Text("Просмотрено: " + movie.watchedAt)
+    if(newGenre) AlertDialog(onDismissRequest={newGenre=false},title={Text("Новый жанр")},text={OutlinedTextField(genreName,{genreName=it},label={Text("Название")})},
+        confirmButton={TextButton(enabled=genreName.isNotBlank(),onClick={
+            customGenres=(movieGenres(customGenres)+genreName.trim()).distinct().joinToString(", ");prefs.edit().putString("genres",customGenres).apply()
+            if(editing) genre=(movieGenres(genre)+genreName.trim()).distinct().joinToString(", ")
+            genreName="";newGenre=false
+        }){Text("Добавить")}},dismissButton={TextButton(onClick={newGenre=false}){Text("Отмена")}})
+    trashTarget?.let{movie->AlertDialog(onDismissRequest={trashTarget=null},title={Text("Переместить в корзину?")},text={Text(movie.title)},confirmButton={TextButton(onClick={
+        scope.launch{try{PlannerDb.get(context).trash().trashMovie(movie.id,System.currentTimeMillis());trashTarget=null}catch(e:Exception){error="Не удалось удалить фильм"}}
+    }){Text("Удалить")}},dismissButton={TextButton(onClick={trashTarget=null}){Text("Отмена")}})}
+    val visible = sortMovies(movies.filter { (filter.isBlank() || it.status == filter) && (genreFilter.isBlank() || genreFilter in movieGenres(it.genre)) && SearchText.matches(query,it.title,it.genre+" "+it.description) },sort)
+    val card: @Composable (Movie,Boolean) -> Unit = { movie, gallery ->
+        PlannerCard {
+            val info:@Composable ()->Unit={
+                Text(movie.title,style=MaterialTheme.typography.titleMedium)
+                Text(listOf(movie.year,movie.genre).filter{it.isNotBlank()}.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+                Text(movie.status,style=MaterialTheme.typography.labelMedium)
+                if(movie.rating>0)Text("★ "+movie.rating+"/10")
+                if(movie.watchedAt.isNotBlank())Text(movie.watchedAt,style=MaterialTheme.typography.bodySmall)
+            }
+            val actions:@Composable ()->Unit={
+                var menu by remember{mutableStateOf(false)}
+                Box{
+                    TextButton(enabled=!editing,onClick={menu=true},contentPadding=PaddingValues(4.dp)){Text("⋮")}
+                    DropdownMenu(menu,{menu=false}){
+                        DropdownMenuItem(text={Text("Изменить")},onClick={menu=false;open(movie)})
+                        statuses.forEach { value->DropdownMenuItem(text={Text(value)},onClick={
+                            menu=false;scope.launch{try{dao.save(movie.copy(status=value,watchedAt=if(value=="Просмотрено")movie.watchedAt.ifBlank{LocalDate.now().toString()} else movie.watchedAt))}catch(e:Exception){error="Не удалось сохранить статус"}}
+                        }) }
+                        DropdownMenuItem(text={Text("В корзину")},onClick={menu=false;trashTarget=movie})
                     }
                 }
-                TrashButton(movie.title, !editing) { trash, now -> trash.trashMovie(movie.id, now) }
+            }
+            if(gallery) {
+                Column(Modifier.fillMaxWidth().clickable(enabled=!editing){open(movie)},verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    MoviePoster(movie.poster,Modifier.fillMaxWidth().aspectRatio(2f/3f))
+                    info()
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){actions()}
+            } else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                MoviePoster(movie.poster,Modifier.width(78.dp).aspectRatio(2f/3f))
+                Column(Modifier.weight(1f).clickable(enabled=!editing){open(movie)},verticalArrangement=Arrangement.spacedBy(3.dp)){info()}
+                actions()
+            }
+        }
+    }
+    val listing: @Composable () -> Unit = {
+        BoxWithConstraints {
+            val columns=if(maxWidth>=800.dp)4 else if(maxWidth>=530.dp)3 else 2
+            LazyColumn(state=listingScroll,modifier=Modifier.testTag("movie-list"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                item { Text("Фильмы",style=MaterialTheme.typography.headlineLarge) }
+                item { OutlinedTextField(query,{query=it},label={Text("Поиск фильмов")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput{query=it}},singleLine=true) }
+                item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f).testTag("movie-import-link")){Text("Импорт по ссылке")}
+                    OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить фильм")}
+                } }
+                item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    listOf("list" to "Список","gallery" to "Галерея").forEach{(value,label)->FilterChip(layout==value,{layout=value;prefs.edit().putString("layout",value).apply()},label={Text(label)},modifier=Modifier.weight(1f))}
+                } }
+                item { CompactChoice("Статус",filter,listOf("" to "Все фильмы")+statuses.map{it to it}){filter=it} }
+                item {
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(1f)){CompactChoice("Жанр",genreFilter,listOf("" to "Все жанры")+genreOptions.map{it to it}){genreFilter=it}}
+                        Column(Modifier.weight(1f)){CompactChoice("Сортировка",sort,listOf("title" to "По названию","rating" to "По рейтингу","year" to "По году","watched" to "По дате просмотра")){sort=it;prefs.edit().putString("sort",it).apply()}}
+                    }
+                    TextButton(onClick={newGenre=true;genreName=""}){Text("Новый жанр")}
+                }
+                if(visible.isEmpty()) item{EmptyState("Нет фильмов","Добавьте фильм или измените фильтры.")}
+                if(layout=="gallery") items(visible.chunked(columns),key={it.first().id}){row->
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        row.forEach{movie->Box(Modifier.weight(1f)){card(movie,true)}}
+                        repeat(columns-row.size){Spacer(Modifier.weight(1f))}
+                    }
+                } else items(visible,key={it.id}){card(it,false)}
+                if(error.isNotBlank())item{Text(error,color=MaterialTheme.colorScheme.error)}
             }
         }
     }
@@ -157,25 +222,22 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
             }
             item { MoviePoster(poster) }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }, trailingIcon = { VoiceInput { genre = it } }) }
+            item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанры через запятую") }, trailingIcon = { VoiceInput { genre = it } }); if(genreOptions.isNotEmpty()) CompactChoice("Добавить жанр","",listOf("" to "Выбрать")+genreOptions.map{it to it}){if(it.isNotBlank())genre=(movieGenres(genre)+it).distinct().joinToString(", ")};TextButton(onClick={newGenre=true;genreName=""}){Text("Новый жанр")} }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, trailingIcon = { VoiceInput { description = it } }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
-            items(statuses) { value -> FilterChip(status == value, {
-                status = value
-                if (value == "Просмотрено" && watchedAt.isBlank()) watchedAt = LocalDate.now().toString()
-            }, label = { Text(value) }) }
+            item{CompactChoice("Статус",status,statuses.map{it to it}){value->status=value;if(value=="Просмотрено"&&watchedAt.isBlank())watchedAt=LocalDate.now().toString()}}
             item { Text(if (rating == 0) "Без оценки" else "Оценка: " + rating + "/10"); Slider(rating.toFloat(), { rating = it.toInt() }, valueRange = 0f..10f, steps = 9) }
             item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка") }, modifier = Modifier.fillMaxWidth()) }
             item { if (watchedAt.isNotBlank()) Text("Дата просмотра: " + watchedAt) }
         } else Text("Выбери фильм")
     }
-    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    if (wide && editing) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.weight(1f)) { listing() }; Box(Modifier.weight(1f)) { editor() }
     } else if (editing) editor() else listing()
 }
 
 @Composable
-private fun MoviePoster(name: String) {
+private fun MoviePoster(name: String, modifier: Modifier = Modifier.fillMaxWidth().height(180.dp)) {
     val context = LocalContext.current
     var bitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(name) {
@@ -183,5 +245,16 @@ private fun MoviePoster(name: String) {
             if (name.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "movie_posters"), name).path, BitmapFactory.Options().apply { inSampleSize = 2 })
         }
     }
-    bitmap?.let { Image(it.asImageBitmap(), "Постер фильма", Modifier.heightIn(max = 180.dp)) }
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+        bitmap?.let { Image(it.asImageBitmap(), "Постер фильма", Modifier.fillMaxSize(),contentScale=ContentScale.Fit) } ?: Text("Нет постера",style=MaterialTheme.typography.labelSmall)
+    }
+}
+
+
+internal fun movieGenres(value:String)=value.split(',', ';', '/').map{it.trim()}.filter{it.isNotBlank()}.distinct()
+internal fun sortMovies(movies:List<Movie>,sort:String):List<Movie> = when(sort){
+    "rating"->movies.sortedWith(compareByDescending<Movie>{it.rating}.thenBy{it.title})
+    "year"->movies.sortedWith(compareByDescending<Movie>{it.year.toIntOrNull()?:0}.thenBy{it.title})
+    "watched"->movies.sortedWith(compareByDescending<Movie>{it.watchedAt}.thenBy{it.title})
+    else->movies.sortedBy{it.title.lowercase()}
 }

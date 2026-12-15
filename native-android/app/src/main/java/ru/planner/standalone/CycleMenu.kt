@@ -32,7 +32,7 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     var trashOpen by remember { mutableStateOf(false) }
     var backupOpen by remember { mutableStateOf(false) }
     var privateTrashOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(request) { if (request in listOf("birthday","show-birthdays")) { settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; birthdayOpen=true; if(request=="show-birthdays")consumeAdd() } }
+    LaunchedEffect(request) { if (request in listOf("birthday","show-birthdays") || request.startsWith("open:b:")) { settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; birthdayOpen=true; if(request=="show-birthdays")consumeAdd() } }
     BackHandler(enabled = opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen) { when { privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; else -> opened=false } }
     if (backupOpen) BackupScreen { backupOpen = false }
     else if (privateTrashOpen) CycleGate({ privateTrashOpen = false }, true)

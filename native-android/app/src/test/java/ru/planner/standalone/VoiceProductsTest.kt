@@ -8,5 +8,9 @@ class VoiceProductsTest {
     @Test fun compound() { assertEquals(Ingredient("мука","250","г"),VoiceProducts.parse("двести пятьдесят граммов мука").single()) }
     @Test fun fraction() { assertEquals(Ingredient("вода","1,5","л"),VoiceProducts.parse("вода полтора литра").single()) }
     @Test fun preserveName() { assertEquals(Ingredient("три сыра"),VoiceProducts.parse("три сыра").single()) }
+    @Test fun noPunctuation() {
+        assertEquals(listOf(Ingredient("хлеб"),Ingredient("молоко","2","л"),Ingredient("яйца","10","шт"),Ingredient("огурцы")),VoiceProducts.parse("хлеб молоко два литра яйца десять штук огурцы"))
+        assertEquals(listOf(Ingredient("молоко"),Ingredient("яблоки"),Ingredient("хлеб")),VoiceProducts.parse("молоко яблоки хлеб"))
+    }
     @Test fun decimal() { assertEquals(Ingredient("молоко","1,5","л"),VoiceProducts.parse("молоко 1,5 литра").single()) }
 }

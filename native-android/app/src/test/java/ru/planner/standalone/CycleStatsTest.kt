@@ -25,6 +25,8 @@ class CycleStatsTest {
         assertEquals(second.plusDays(28),estimate.next)
         assertTrue(estimate.expected(second.plusDays(28)))
         assertFalse(estimate.expected(second.plusDays(33)))
+        assertTrue(estimate.expected(second.plusDays(56)))
+        assertEquals(second.plusDays(56),estimate.nextOnOrAfter(second.plusDays(33)))
         assertTrue(estimate.basedOnHistory)
     }
     @Test fun noRecordsAndTrashDoNotPredict() {

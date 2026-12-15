@@ -22,7 +22,7 @@ object SearchText {
 }
 
 @Composable
-fun GlobalSearch(tasks: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, close: () -> Unit, navigate: (String) -> Unit = {}) {
+fun GlobalSearch(tasks: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, close: () -> Unit, navigate: (SearchEntry) -> Unit = {}) {
     BackHandler(onBack = close)
     var query by rememberSaveable { mutableStateOf("") }
     var section by rememberSaveable { mutableStateOf("Все") }
@@ -75,6 +75,6 @@ fun GlobalSearch(tasks: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes:
     opened?.let { entry ->
         AlertDialog(onDismissRequest={opened=null},title={Text(entry.title)},text={
             LazyColumn { item { Text(entry.section+"\n\n"+entry.detail) } }
-        },confirmButton={TextButton(onClick={opened=null;navigate(entry.section)}){Text("Открыть раздел")}},dismissButton={TextButton(onClick={opened=null}){Text("Закрыть")}})
+        },confirmButton={TextButton(onClick={opened=null;navigate(entry)}){Text("Открыть раздел")}},dismissButton={TextButton(onClick={opened=null}){Text("Закрыть")}})
     }
 }
