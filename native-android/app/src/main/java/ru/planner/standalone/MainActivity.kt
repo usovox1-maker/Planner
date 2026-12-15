@@ -22,17 +22,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping()) }
+        setContent { Planner(db.tasks(), db.shopping(), db.notes()) }
     }
 }
 
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
-fun Planner(dao: TaskDao, shopping: ShoppingDao) {
+fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     MaterialTheme(colorScheme = colors) {
         Scaffold(containerColor = colors.background, bottomBar = {
             NavigationBar { sections.forEachIndexed { i, name ->
@@ -40,9 +41,13 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao) {
             } }
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                if (selected == 0) Plan(dao, maxWidth >= 600.dp)
-                else if (selected == 1) Shopping(shopping)
-                else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
+                val wide = maxWidth >= 600.dp
+                sectionState.SaveableStateProvider(selected) {
+                    if (selected == 0) Plan(dao, wide)
+                    else if (selected == 1) Shopping(shopping)
+                    else if (selected == 2) Notes(notes, wide)
+                    else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
+                }
             }
         }
     }

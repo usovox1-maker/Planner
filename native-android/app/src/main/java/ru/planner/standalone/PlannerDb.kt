@@ -16,10 +16,11 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class], version = 4, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class], version = 5, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
+    abstract fun notes(): NoteDao
     companion object {
         @Volatile private var instance: PlannerDb? = null
         fun get(context: Context): PlannerDb = instance ?: synchronized(this) {
@@ -37,6 +38,12 @@ abstract class PlannerDb : RoomDatabase() {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS purchase_history (itemId TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, title TEXT NOT NULL, quantity TEXT NOT NULL, unit TEXT NOT NULL, category TEXT NOT NULL, purchasedAt INTEGER NOT NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_history_name ON purchase_history(name)")
+                }
+            }, object : androidx.room.migration.Migration(4, 5) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS note_folders (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS notes (id TEXT NOT NULL PRIMARY KEY, folderId TEXT, title TEXT NOT NULL, body TEXT NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(folderId) REFERENCES note_folders(id) ON DELETE SET NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId ON notes(folderId)")
                 }
             }).build().also { instance = it }
         }
