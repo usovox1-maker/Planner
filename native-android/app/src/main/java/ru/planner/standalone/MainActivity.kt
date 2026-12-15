@@ -90,9 +90,34 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
     val calendar: @Composable () -> Unit = {
         PlanCalendar(displayed, LocalDate.parse(day), monthTasks, people, { month = it.toString() }, { day = it.toString() })
     }
-    val today = LocalDate.now().toString()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("plan_settings", android.content.Context.MODE_PRIVATE) }
+    var autoMove by remember { mutableStateOf(prefs.getBoolean("auto_move_overdue", false)) }
+    var movedCount by remember { mutableIntStateOf(0) }
+    var today by remember { mutableStateOf(LocalDate.now().toString()) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) today = LocalDate.now().toString()
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            today = LocalDate.now().toString()
+            kotlinx.coroutines.delay(30000)
+        }
+    }
     val overdue by remember(today) { dao.overdue(today) }.collectAsStateWithLifecycle(emptyList())
     var maintenanceError by remember { mutableStateOf(false) }
+    LaunchedEffect(today, autoMove) {
+        try {
+            dao.catchUp(today)
+            if (autoMove) movedCount = dao.moveOverdue(today)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { maintenanceError = true }
+    }
     LaunchedEffect(month, day) {
         try {
             dao.materialize(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString())
@@ -124,10 +149,19 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
             Text(if (tasks.isEmpty()) "Нет задач" else "Выполнено: ${tasks.count { it.completed }} из ${tasks.size}")
             LinearProgressIndicator(progress = { if (tasks.isEmpty()) 0f else tasks.count { it.completed }.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
             if (maintenanceError) Text("Не удалось обновить повторения", color = MaterialTheme.colorScheme.error)
+            if (day == today && movedCount > 0) Text("Перенесено задач: " + movedCount)
             if (day == today && overdue.isNotEmpty()) {
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { scope.launch { try { dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
+                TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
+            var settingsOpen by remember { mutableStateOf(false) }
+            TextButton(onClick = { settingsOpen = true }) { Text("Настройки просроченных задач") }
+            if (settingsOpen) AlertDialog(onDismissRequest = { settingsOpen = false }, title = { Text("Просроченные задачи") },
+                text = { Column {
+                    Row { RadioButton(!autoMove, { autoMove = false; prefs.edit().putBoolean("auto_move_overdue", false).apply() }); Text("Оставлять на исходной дате", Modifier.padding(top = 12.dp)) }
+                    Row { RadioButton(autoMove, { autoMove = true; prefs.edit().putBoolean("auto_move_overdue", true).apply() }); Text("Переносить обычные задачи на сегодня", Modifier.padding(top = 12.dp)) }
+                    Text("Повторяющиеся задачи не переносятся автоматически.")
+                } }, confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Готово") } })
             Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Приоритет:", Modifier.padding(top = 12.dp))

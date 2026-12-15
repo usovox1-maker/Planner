@@ -25,6 +25,19 @@ interface TaskDao {
             })
         }
     }
+    @Transaction suspend fun catchUp(today: String) {
+        val end = java.time.LocalDate.parse(today)
+        for (series in series()) {
+            var start = java.time.LocalDate.parse(series.start)
+            while (!start.isAfter(end)) {
+                val last = minOf(start.plusDays(365), end)
+                insertOccurrences(Recurrences.between(series, start, last).map { date ->
+                    Task(series.id + ":" + date, series.title, date.toString(), false, series.description, series.time, series.priority, series.id, date.toString())
+                })
+                start = last.plusDays(1)
+            }
+        }
+    }
     @Transaction suspend fun createRecurring(task: Task, rule: String) {
         val series = TaskSeries(task.id, task.title, task.description, task.time, task.priority, task.day, rule)
         insertSeries(series)
