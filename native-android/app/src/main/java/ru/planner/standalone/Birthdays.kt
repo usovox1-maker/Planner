@@ -36,6 +36,7 @@ object BirthdayDates {
 fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit) {
     val people by remember(dao) { dao.observe() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var editing by rememberSaveable { mutableStateOf(false) }
     var id by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
@@ -69,7 +70,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit) {
                     else {
                         busy = true
                         scope.launch {
-                            try { dao.save(Birthday(id, name.trim(), date.monthValue, date.dayOfMonth, year.toIntOrNull(), comment)); editing = false; error = "" }
+                            try { dao.save(Birthday(id, name.trim(), date.monthValue, date.dayOfMonth, year.toIntOrNull(), comment)); ReminderWorker.refresh(context); editing = false; error = "" }
                             catch (e: Exception) { error = "Не удалось сохранить" }
                             finally { busy = false }
                         }

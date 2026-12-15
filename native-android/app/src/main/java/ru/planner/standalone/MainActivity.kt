@@ -39,6 +39,10 @@ class MainActivity : FragmentActivity() {
         val db = PlannerDb.get(this)
         setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl) { sharedUrl = "" } }
     }
+    override fun onResume() {
+        super.onResume()
+        ReminderWorker.refresh(this)
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("sharedUrl", sharedUrl)
         super.onSaveInstanceState(outState)
@@ -135,8 +139,9 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
                 dao.createRecurring(task, rule)
                 dao.materialize(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString())
             }
+            ReminderWorker.refresh(context)
             editingId = null
-        }, onStop = if (editTask != null && editTask.seriesId.isNotBlank()) ({ dao.stopSeries(editTask.seriesId, editTask.day); editingId = null }) else null)
+        }, onStop = if (editTask != null && editTask.seriesId.isNotBlank()) ({ dao.stopSeries(editTask.seriesId, editTask.day); ReminderWorker.refresh(context); editingId = null }) else null)
     }
     val header: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -172,6 +177,9 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
                     context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
                 }
             }) { Text("Настроить уведомления") }
+            var reminderSettings by remember { mutableStateOf(false) }
+            TextButton(onClick = { reminderSettings = true }) { Text("Время напоминаний") }
+            if (reminderSettings) ReminderSettings { reminderSettings = false }
             Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Приоритет:", Modifier.padding(top = 12.dp))
@@ -188,7 +196,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
     val list: @Composable () -> Unit = {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tasks.filter { !it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
-                TaskRow(task, { scope.launch { dao.complete(task.id, it) } }, { editingId = task.id })
+                TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
             }
             if (day == today && overdue.isNotEmpty()) {
                 item { Text("Просроченные", color = MaterialTheme.colorScheme.error) }
@@ -198,7 +206,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
             }
             item { TextButton(onClick = { showDone = !showDone }) { Text("Выполненные (${tasks.count { it.completed }})") } }
             if (showDone) items(tasks.filter { it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }, key = { it.id }) { task ->
-                TaskRow(task, { scope.launch { dao.complete(task.id, it) } }, { editingId = task.id })
+                TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
             }
         }
     }

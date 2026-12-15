@@ -24,6 +24,13 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return try {
             db.tasks().catchUp(today.toString())
             if (context.getSharedPreferences("plan_settings", Context.MODE_PRIVATE).getBoolean("auto_move_overdue", false)) db.tasks().moveOverdue(today.toString())
+            val settings = context.getSharedPreferences("reminder_settings", Context.MODE_PRIVATE)
+            val birthdayTime = runCatching { LocalTime.parse(settings.getString("birthday_time", "09:00")) }.getOrDefault(LocalTime.of(9, 0))
+            val lead = settings.getInt("birthday_lead", 0).coerceIn(0, 7)
+            val pending = db.tasks().pendingForDay(today.toString())
+            val future = pending.mapNotNull { runCatching { LocalTime.parse(it.time) }.getOrNull() }.filter { it.isAfter(now) }.toMutableList()
+            if (birthdayTime.isAfter(now)) future.add(birthdayTime)
+            ReminderAlarm.next(context, future.minOrNull()?.let { today.atTime(it) } ?: today.plusDays(1).atStartOfDay())
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel("planner_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()
@@ -40,18 +47,23 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 delivered.add(id)
                 prefs.edit().putString("day", today.toString()).putStringSet("ids", delivered.toSet()).commit()
             }
-            for (task in db.tasks().pendingForDay(today.toString())) {
+            for (task in pending) {
                 val time = runCatching { LocalTime.parse(task.time) }.getOrNull() ?: continue
                 if (!now.isBefore(time)) send("task:" + task.id, "Напоминание о задаче", task.title)
             }
-            if (!now.isBefore(LocalTime.of(9, 0))) for (person in db.birthdays().all()) {
-                if (BirthdayDates.occurrence(person, today.year) == today) send("birthday:" + person.id, "День рождения", person.name)
+            if (!now.isBefore(birthdayTime)) for (person in db.birthdays().all()) {
+                val next = BirthdayDates.next(person, today)
+                val days = java.time.temporal.ChronoUnit.DAYS.between(today, next).toInt()
+                if (days == 0 || (lead > 0 && days == lead)) send("birthday:" + person.id, "День рождения", person.name + if (days == 0) " · сегодня" else " · через " + days + " дн.")
             }
             Result.success()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.retry() }
     }
     companion object {
+        fun refresh(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork("planner-reminder-refresh", ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<ReminderWorker>().build())
+        }
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<ReminderWorker>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("planner-reminders", ExistingPeriodicWorkPolicy.KEEP, request)
