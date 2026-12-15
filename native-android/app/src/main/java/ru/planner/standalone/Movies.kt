@@ -89,12 +89,12 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
         title = { Text("Импорт фильма") },
         text = { Column {
-            OutlinedTextField(url, { url = it }, label = { Text("HTTPS-ссылка") })
+            OutlinedTextField(url, { url = it }, label = { Text("Ссылка на фильм") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { val clip = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip; url = clip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty() }) { Text("Вставить") } })
             if (busy) LinearProgressIndicator()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         } },
-        confirmButton = { TextButton(enabled = !busy && url.trim().startsWith("https://"), onClick = {
-            val address = url.trim()
+        confirmButton = { TextButton(enabled = !busy && SharedRecipeLink.extract(url) != null, onClick = {
+            val address = SharedRecipeLink.extract(url) ?: return@TextButton
             if (movies.any { it.source.trimEnd('/') == address.trimEnd('/') }) error = "Фильм с этой ссылкой уже есть"
             else {
                 busy = true
@@ -104,12 +104,12 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                         if (movies.any { it.title.equals(result.title, true) && it.year.isNotBlank() && it.year == result.year }) {
                             error = "Фильм с таким названием и годом уже есть"
                         } else {
-                            val local = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.poster, "movie_posters") }.getOrDefault("") }
+                            val local = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.poster, "movie_posters", address) }.getOrDefault("") }
                             open(null)
                             title = result.title; year = result.year; genre = result.genre; description = result.description; source = address; poster = local
                             importing = false
                         }
-                    } catch (e: Exception) { error = "Не удалось импортировать фильм. Можно добавить вручную." }
+                    } catch (e: Exception) { error = "Не удалось импортировать: " + (e.message?.take(160) ?: "проверьте сеть и ссылку") }
                     finally { busy = false }
                 }
             }
