@@ -33,8 +33,9 @@ interface MovieDao {
 }
 
 @Composable
-fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean) {
+fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
     var films by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(request) { if (request == "movie") films = true else if (request == "note") films = false }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column {
         Row {
@@ -44,14 +45,14 @@ fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean) {
         }
         Box(Modifier.weight(1f)) {
             holder.SaveableStateProvider(films) {
-                if (films) Movies(movies, wide) else Notes(notes, wide)
+                if (films) Movies(movies, wide, request, consumeAdd) else Notes(notes, wide, request, consumeAdd)
             }
         }
     }
 }
 
 @Composable
-fun Movies(dao: MovieDao, wide: Boolean) {
+fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
     val movies by remember(dao) { dao.movies() }.collectAsStateWithLifecycle(emptyList())
     val statuses = listOf("Хочу посмотреть", "Смотрю", "Просмотрено")
     var filter by rememberSaveable { mutableStateOf("") }
@@ -81,6 +82,7 @@ fun Movies(dao: MovieDao, wide: Boolean) {
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
         poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
     }
+    LaunchedEffect(request, editing) { if (request == "movie" && !editing) { open(null); consumeAdd() } }
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
         title = { Text("Импорт фильма") },
         text = { Column {

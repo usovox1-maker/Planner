@@ -22,12 +22,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (Int) -> Unit) {
+fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (Int) -> Unit, request: String = "", consumeAdd: () -> Unit = {}) {
     var opened by remember { mutableStateOf(false) }
     var birthdayOpen by remember { mutableStateOf(false) }
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(request) { if (request == "birthday") { settingsOpen = false; opened = false; birthdayOpen = true } }
     if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
-    else if (birthdayOpen) BirthdayScreen(birthdays) { birthdayOpen = false }
+    else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
     else if (opened) CycleGate { opened = false }
     else Column(Modifier.fillMaxSize()) {
         Text("Меню", style = MaterialTheme.typography.headlineLarge)

@@ -62,7 +62,16 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
     var selected by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) selected = 3 }
+    var addMenu by remember { mutableStateOf(false) }
+    var request by rememberSaveable { mutableStateOf("") }
+    val consumeAdd = { request = "" }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    fun add(kind: String) {
+        searchOpen = false
+        selected = when(kind) { "task" -> 0; "purchase" -> 1; "note","movie" -> 2; "recipe" -> 3; else -> 4 }
+        request = kind
+        addMenu = false
+    }
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjusted) {
     MaterialTheme(colorScheme = colors) {
@@ -70,6 +79,9 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { searchOpen = true }) { Text("Поиск") }
             }
+        }, floatingActionButton = {
+            if (!searchOpen && selected != 4) QuickAddButton({ add(listOf("task","purchase","note","recipe")[selected]) }, { addMenu = true })
+            else if (!searchOpen) QuickAddButton({ addMenu = true }, { addMenu = true })
         }, bottomBar = {
             NavigationBar { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
                 val name = sections[i]
@@ -78,13 +90,16 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 val wide = maxWidth >= 600.dp
+                if (addMenu) AlertDialog(onDismissRequest = { addMenu = false }, title = { Text("Создать") }, text = {
+                    Column { listOf("task" to "Задачу","purchase" to "Покупку","note" to "Заметку","recipe" to "Рецепт","movie" to "Фильм","birthday" to "День рождения").forEach { (kind,label) -> TextButton(onClick = { add(kind) }) { Text(label) } } }
+                }, confirmButton = { TextButton(onClick = { addMenu = false }) { Text("Отмена") } })
                 if (searchOpen) GlobalSearch(dao, shopping, notes, recipes, movies, birthdays) { searchOpen = false }
                 else sectionState.SaveableStateProvider(selected) {
-                    if (selected == 0) Plan(dao, birthdays, wide)
-                    else if (selected == 1) Shopping(shopping)
-                    else if (selected == 2) NotesHome(notes, movies, wide)
-                    else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare)
-                    else CycleMenu(birthdays, settings, { selected = it })
+                    if (selected == 0) Plan(dao, birthdays, wide, request, consumeAdd)
+                    else if (selected == 1) Shopping(shopping, request, consumeAdd)
+                    else if (selected == 2) NotesHome(notes, movies, wide, request, consumeAdd)
+                    else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare, request, consumeAdd)
+                    else CycleMenu(birthdays, settings, { selected = it }, request, consumeAdd)
                 }
             }
         }
@@ -93,9 +108,10 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 }
 
 @Composable
-private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean) {
+private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: String, consumeAdd: () -> Unit) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(request) { if (request == "task" && editingId == null) { editingId = ""; consumeAdd() } }
     var priorityFilter by rememberSaveable { mutableIntStateOf(-1) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     val flow = remember(day) { dao.observe(day) }

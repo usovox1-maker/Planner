@@ -40,7 +40,7 @@ interface RecipeDao {
 }
 
 @Composable
-fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit) {
+fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit, request: String = "", consumeAdd: () -> Unit = {}) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
     val lists by remember(shopping) { shopping.lists() }.collectAsStateWithLifecycle(emptyList())
@@ -114,6 +114,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         error = ""
         editing = true
     }
+    LaunchedEffect(request, editing) { if (request == "recipe" && !editing) { open(null); consumeAdd() } }
     LaunchedEffect(sharedUrl, editing, busy) {
         if (sharedUrl.isNotBlank() && !editing && !busy) {
             importUrl = sharedUrl

@@ -108,7 +108,7 @@ interface ShoppingDao {
 }
 
 @Composable
-fun Shopping(dao: ShoppingDao) {
+fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}) {
     val lists by remember(dao) { dao.lists() }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable { mutableStateOf("") }
     var listTitle by rememberSaveable { mutableStateOf("") }
@@ -144,6 +144,7 @@ fun Shopping(dao: ShoppingDao) {
         if (storeMode) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { if (storeMode) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+    LaunchedEffect(request) { if (request == "purchase") { showHistory = false; storeMode = false; consumeAdd() } }
     val products by remember(selected) { dao.items(selected) }.collectAsStateWithLifecycle(emptyList())
     if (repeatSource.isNotBlank()) AlertDialog(onDismissRequest = { repeatSource = "" },
         title = { Text("Повторить список") },

@@ -33,7 +33,7 @@ object BirthdayDates {
 }
 
 @Composable
-fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit) {
+fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", consumeAdd: () -> Unit = {}) {
     val people by remember(dao) { dao.observe() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -53,6 +53,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit) {
         name = person?.name.orEmpty(); day = person?.day?.toString().orEmpty(); month = person?.month?.toString().orEmpty()
         year = person?.year?.toString().orEmpty(); comment = person?.comment.orEmpty(); error = ""; editing = true
     }
+    LaunchedEffect(request, editing) { if (request == "birthday" && !editing) { open(null); consumeAdd() } }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onClick = { if (editing) editing = false else back() }, enabled = !busy) { Text("Назад") }; Text("Дни рождения", style = MaterialTheme.typography.headlineLarge) }
         if (editing) {

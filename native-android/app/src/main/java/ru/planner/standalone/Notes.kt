@@ -31,7 +31,7 @@ interface NoteDao {
 }
 
 @Composable
-fun Notes(dao: NoteDao, wide: Boolean) {
+fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
     val folders by remember(dao) { dao.folders() }.collectAsStateWithLifecycle(emptyList())
     val notes by remember(dao) { dao.notes() }.collectAsStateWithLifecycle(emptyList())
     var filter by rememberSaveable { mutableStateOf("") }
@@ -53,6 +53,7 @@ fun Notes(dao: NoteDao, wide: Boolean) {
         folderId = if (note != null) note.folderId else filter.takeIf { it.isNotEmpty() }
         editing = true
     }
+    LaunchedEffect(request, editing) { if (request == "note" && !editing) { open(null); consumeAdd() } }
     if (creatingFolder) AlertDialog(onDismissRequest = { creatingFolder = false },
         title = { Text("Новая папка") },
         text = { OutlinedTextField(folderName, { folderName = it }, label = { Text("Название") }) },
