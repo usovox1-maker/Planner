@@ -55,8 +55,7 @@ private fun CycleGate(back: () -> Unit) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Цикл", style = MaterialTheme.typography.headlineLarge)
         if (unlocked) {
-            Text("Раздел разблокирован")
-            Text("Календарь и записи будут добавлены следующим этапом.")
+            CycleRecords(Modifier.weight(1f))
             Button(onClick = { unlocked = false }) { Text("Заблокировать") }
         } else {
             Text(if (configured) "Введи PIN-код" else "Создай PIN-код из 6–12 цифр")
