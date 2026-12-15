@@ -15,7 +15,7 @@ internal object RecipePageParser {
     private fun result(title: String, ingredients: List<String>, steps: List<String>, portions: String, time: String, picture: String, source: String): ImportedRecipe? {
         val t = clean(title)
         val i = ingredients.map(::clean).filter { it.isNotBlank() }.distinct()
-        val s = steps.map(::clean).filter { it.isNotBlank() }.distinct()
+        val s = steps.map(::clean).filter { it.isNotBlank() && !it.contains("Описание к этому шагу не добавлено", ignoreCase = true) }.distinct()
         if (t.isBlank() || i.isEmpty() || s.isEmpty()) return null
         val duration = runCatching {
             val d = Duration.parse(time)
@@ -89,7 +89,9 @@ internal object RecipePageParser {
         for (e in containers) {
             val ingredients = if (host == "cooklikemary.ru") doc.select(".ingredients-table tr:has([itemprop=recipeIngredient])").map { it.text() } else e.select("[itemprop=recipeIngredient], [itemprop=ingredients]").map(::value)
             val dedicated = when (host) {
-                "1000.menu" -> doc.select("ol.instructions > li:not(.as-ad-step)").map { it.selectFirst("p")?.text() ?: it.text() }.filter { it.isNotBlank() }
+                "1000.menu" -> doc.select("ol.instructions > li:not(.as-ad-step)").map { it.selectFirst("p")?.text() ?: it.text() }
+                    .filter { it.isNotBlank() && !it.contains("Описание к этому шагу не добавлено", true) }
+                    .ifEmpty { doc.selectFirst("#prep_info_text [itemprop=recipeInstructions]")?.wholeText()?.lines()?.filter { it.isNotBlank() }.orEmpty() }
                 "cooklikemary.ru" -> doc.select(".recipe-steps .step-text").map { it.text() }
                 else -> emptyList()
             }

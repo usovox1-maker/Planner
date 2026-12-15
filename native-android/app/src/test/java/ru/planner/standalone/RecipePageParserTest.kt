@@ -17,6 +17,10 @@ class RecipePageParserTest {
         assertEquals("Огурцы — 2 шт.",recipe.ingredients)
         assertEquals("Нарезать\n\nПеремешать",recipe.steps)
     }
+    @Test fun thousandMenuFallsBackToWrittenMethod() {
+        val recipe = RecipePageParser.parse("""<h1>Тест</h1><div itemscope itemtype="https://schema.org/Recipe"><span itemprop="recipeIngredient">Мука</span><ol class="instructions"><li><p>Описание к этому шагу не добавлено.</p></li></ol><div id="prep_info_text"><div itemprop="recipeInstructions">Замесить<br>Испечь</div></div></div>""", "https://1000.menu/cooking/123")
+        assertEquals("Замесить\n\nИспечь",recipe.steps)
+    }
     @Test fun nonRecipeRejected() {
         assertTrue(runCatching { RecipePageParser.parse("<h1>Новости</h1>", "https://example.org/news") }.isFailure)
     }
