@@ -52,15 +52,22 @@ class MainActivity : FragmentActivity() {
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
 fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, sharedUrl: String, consumeShare: () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember { AppearanceSettings(context) }
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (settings.theme) { "light" -> false; "dark" -> true; else -> systemDark }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val adjusted = androidx.compose.ui.unit.Density(density.density, if (settings.scale == 0) density.fontScale else settings.scale / 100f)
     val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
     var selected by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) selected = 3 }
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjusted) {
     MaterialTheme(colorScheme = colors) {
         Scaffold(containerColor = colors.background, bottomBar = {
-            NavigationBar { sections.forEachIndexed { i, name ->
+            NavigationBar { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
+                val name = sections[i]
                 NavigationBarItem(selected = selected == i, onClick = { selected = i }, icon = { Text(listOf("✓", "▤", "≡", "◇", "⋯")[i]) }, label = { Text(name) })
             } }
         }) { padding ->
@@ -71,10 +78,11 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) NotesHome(notes, movies, wide)
                     else if (selected == 3) Recipes(recipes, shopping, wide, sharedUrl, consumeShare)
-                    else CycleMenu(birthdays)
+                    else CycleMenu(birthdays, settings, { selected = it })
                 }
             }
         }
+    }
     }
 }
 

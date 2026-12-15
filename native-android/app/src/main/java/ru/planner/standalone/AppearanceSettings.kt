@@ -1,0 +1,77 @@
+package ru.planner.standalone
+import android.content.Context
+import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+class AppearanceSettings(context: Context) {
+    private val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    var theme by mutableStateOf(prefs.getString("theme", "system").orEmpty().takeIf { it in listOf("system","light","dark") } ?: "system")
+        private set
+    var scale by mutableIntStateOf(prefs.getInt("scale", 0).let { if (it == 0) 0 else it.coerceIn(50,150) })
+        private set
+    var order by mutableStateOf(normalize(prefs.getString("order", "").orEmpty()))
+        private set
+    var hidden by mutableStateOf(prefs.getStringSet("hidden", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.filter { it in 0..3 }.toSet())
+        private set
+    fun chooseTheme(value: String) { theme = value; prefs.edit().putString("theme", value).apply() }
+    fun chooseScale(value: Int) { scale = if (value == 0) 0 else value.coerceIn(50,150); prefs.edit().putInt("scale",scale).apply() }
+    fun move(id: Int, delta: Int) {
+        val index = order.indexOf(id)
+        val target = index + delta
+        if (index < 0 || target !in order.indices) return
+        order = order.toMutableList().apply { add(target, removeAt(index)) }
+        prefs.edit().putString("order",order.joinToString(",")).apply()
+    }
+    fun visible(id: Int, value: Boolean) {
+        if (id !in 0..3) return
+        hidden = if (value) hidden - id else hidden + id
+        prefs.edit().putStringSet("hidden",hidden.map { it.toString() }.toSet()).apply()
+    }
+    fun resetNavigation() {
+        order = (0..4).toList(); hidden = emptySet()
+        prefs.edit().remove("order").remove("hidden").apply()
+    }
+    companion object {
+        val names = listOf("План","Покупки","Заметки","Рецепты","Меню")
+        fun normalize(raw: String): List<Int> = (raw.split(",").mapNotNull { it.toIntOrNull() }.filter { it in 0..4 } + (0..4)).distinct()
+    }
+}
+
+@Composable
+fun AppearanceScreen(settings: AppearanceSettings, back: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = back) { Text("Назад") }
+        Text("Оформление", style = MaterialTheme.typography.headlineLarge)
+        Text("Тема", style = MaterialTheme.typography.titleMedium)
+        listOf("system" to "Системная", "light" to "Светлая", "dark" to "Тёмная").forEach { (value, label) ->
+            Row { RadioButton(settings.theme == value, { settings.chooseTheme(value) }); Text(label, Modifier.padding(top = 12.dp)) }
+        }
+        HorizontalDivider()
+        Text("Размер текста", style = MaterialTheme.typography.titleMedium)
+        Row { Switch(settings.scale == 0, { settings.chooseScale(if (it) 0 else 100) }); Text("Системный размер", Modifier.padding(12.dp)) }
+        if (settings.scale != 0) {
+            Text(settings.scale.toString() + "%")
+            Slider(value = settings.scale.toFloat(), onValueChange = { settings.chooseScale(it.toInt()) }, valueRange = 50f..150f, steps = 19)
+        }
+        Text("Пример текста задачи", style = MaterialTheme.typography.bodyLarge)
+        HorizontalDivider()
+        Text("Нижняя панель", style = MaterialTheme.typography.titleMedium)
+        settings.order.forEachIndexed { index, id ->
+            key(id) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(AppearanceSettings.names[id], Modifier.weight(1f))
+                    TextButton(onClick = { settings.move(id,-1) }, enabled = index > 0) { Text("↑") }
+                    TextButton(onClick = { settings.move(id,1) }, enabled = index < settings.order.lastIndex) { Text("↓") }
+                    Switch(id !in settings.hidden, { settings.visible(id,it) }, enabled = id != 4)
+                }
+            }
+        }
+        Text("Меню всегда доступно. Скрытые разделы можно открыть через меню.")
+        OutlinedButton(onClick = settings::resetNavigation) { Text("Восстановить порядок") }
+    }
+}

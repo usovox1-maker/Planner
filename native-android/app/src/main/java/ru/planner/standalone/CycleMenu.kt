@@ -22,13 +22,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CycleMenu(birthdays: BirthdayDao) {
+fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (Int) -> Unit) {
     var opened by remember { mutableStateOf(false) }
     var birthdayOpen by remember { mutableStateOf(false) }
-    if (birthdayOpen) BirthdayScreen(birthdays) { birthdayOpen = false }
+    var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
+    else if (birthdayOpen) BirthdayScreen(birthdays) { birthdayOpen = false }
     else if (opened) CycleGate { opened = false }
-    else Column {
+    else Column(Modifier.fillMaxSize()) {
         Text("Меню", style = MaterialTheme.typography.headlineLarge)
+        OutlinedButton(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки оформления") }
+        settings.order.filter { it in settings.hidden }.forEach { index ->
+            OutlinedButton(onClick = { navigate(index) }, modifier = Modifier.fillMaxWidth()) { Text(AppearanceSettings.names[index]) }
+        }
         OutlinedButton(onClick = { birthdayOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Дни рождения") }
         OutlinedButton(onClick = { opened = true }, modifier = Modifier.fillMaxWidth()) { Text("Цикл · защищённый раздел") }
     }
