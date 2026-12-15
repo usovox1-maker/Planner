@@ -16,13 +16,20 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class], version = 1, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class], version = 2, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
+    abstract fun shopping(): ShoppingDao
     companion object {
         @Volatile private var instance: PlannerDb? = null
         fun get(context: Context): PlannerDb = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, PlannerDb::class.java, "planner-v1.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, PlannerDb::class.java, "planner-v1.db").addMigrations(object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS shopping_lists (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS shopping_items (id TEXT NOT NULL PRIMARY KEY, listId TEXT NOT NULL, title TEXT NOT NULL, quantity TEXT NOT NULL, unit TEXT NOT NULL, category TEXT NOT NULL, bought INTEGER NOT NULL, FOREIGN KEY(listId) REFERENCES shopping_lists(id) ON DELETE CASCADE)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_shopping_items_listId ON shopping_items(listId)")
+                }
+            }).build().also { instance = it }
         }
     }
 }
