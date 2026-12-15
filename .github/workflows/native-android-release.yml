@@ -49,12 +49,15 @@ jobs:
           set -euo pipefail
           gh release download "$GITHUB_REF_NAME" -p Planner.apk -p Planner.apk.sha256
           sha256sum -c Planner.apk.sha256
-          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          cert=$("$bt/apksigner" verify --print-certs Planner.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          test "$cert" = "$NATIVE_CERT_SHA256"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
+          "$bt/apksigner" verify --print-certs Planner.apk | tee certificate.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certificate.txt | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$NATIVE_CERT_SHA256" || { echo "Certificate fingerprint mismatch"; exit 1; }
           "$bt/zipalign" -c -P 16 4 Planner.apk
           version="${GITHUB_REF_NAME#android-v1-}"
           "$bt/aapt" dump badging Planner.apk > badging.txt
+          cat badging.txt
           grep -q "name='ru.planner.standalone' versionCode='$version'" badging.txt
           if grep -q '^application-debuggable' badging.txt; then exit 1; fi
       - name: Run checks and build
@@ -75,10 +78,12 @@ jobs:
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           printf '%s' "$NATIVE_KEYSTORE_B64" | base64 -d > "$key"
-          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager "build-tools;35.0.0"; fi
           "$bt/zipalign" -P 16 -f 4 native-android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
           "$bt/apksigner" sign --ks "$key" --ks-key-alias "$NATIVE_KEY_ALIAS" --ks-pass env:NATIVE_KEYSTORE_PASSWORD --key-pass env:NATIVE_KEYSTORE_PASSWORD --out Planner.apk aligned.apk
-          cert=$("$bt/apksigner" verify --print-certs Planner.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          "$bt/apksigner" verify --print-certs Planner.apk | tee certificate.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certificate.txt | tr '[:upper:]' '[:lower:]')
           test "$cert" = "$NATIVE_CERT_SHA256"
           sha256sum Planner.apk > Planner.apk.sha256
       - name: Publish native APK
