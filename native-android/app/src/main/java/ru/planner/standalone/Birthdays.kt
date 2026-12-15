@@ -82,7 +82,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
             item { OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Год (необязательно)") }) }
             item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Комментарий") }, modifier = Modifier.fillMaxWidth()) }
         } else {
-            item { Button(onClick = { open(null) }) { Text("Добавить день рождения") } }
+            item { PlannerButton(onClick = { open(null) }) { Text("Добавить день рождения") } }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth(), trailingIcon={VoiceInput{query=it}}) }
             val visible = people.filter { it.name.contains(query, true) }.sortedBy { BirthdayDates.next(it, today) }
             if (visible.isEmpty()) item { Text("Нет записей") }

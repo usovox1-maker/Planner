@@ -80,7 +80,7 @@ fun BackupScreen(back: () -> Unit) {
         OutlinedTextField(password, { password = it.take(256) }, enabled = !busy, label = { Text("Пароль копии (от 8 символов)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         if (security.configured) OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("PIN раздела «Цикл»") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(confirmation, { confirmation = it.take(256) }, enabled = !busy, label = { Text("Повторите пароль для экспорта") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Button(enabled = !busy && valid && password == confirmation, onClick = { create.launch("planner-${java.time.LocalDate.now()}.planner") }) { Text("Создать копию") }
+        PlannerButton(enabled = !busy && valid && password == confirmation, onClick = { create.launch("planner-${java.time.LocalDate.now()}.planner") }) { Text("Создать копию") }
         HorizontalDivider()
         Text("Восстановление", style = MaterialTheme.typography.titleMedium)
         Row { RadioButton(merge, { merge = true }, enabled = !busy); Text("Объединить (сохранить существующие записи)", Modifier.padding(top = 12.dp)) }

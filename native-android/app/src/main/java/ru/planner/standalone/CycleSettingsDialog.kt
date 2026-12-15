@@ -24,7 +24,7 @@ internal fun CycleSettingsDialog(initial:CycleOptions, estimate:CycleEstimate, c
             OutlinedButton(onClick=changePin,enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Сменить код")}
             OutlinedButton(onClick=resetPin,enabled=!busy,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Сбросить код и данные цикла")}
         }
-    },confirmButton={Button(onClick={save(draft)},enabled=!busy){Text("Сохранить")}},dismissButton={TextButton(onClick=close,enabled=!busy){Text("Отмена")}})
+    },confirmButton={PlannerButton(onClick={save(draft)},enabled=!busy){Text("Сохранить")}},dismissButton={TextButton(onClick=close,enabled=!busy){Text("Отмена")}})
 }
 @Composable private fun CycleOption(label:String,value:Int,choices:List<Int>,display:(Int)->String,enabled:Boolean,change:(Int)->Unit){
     var expanded by remember { mutableStateOf(false) }

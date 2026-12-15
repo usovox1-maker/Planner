@@ -126,7 +126,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     }
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjusted) {
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(colorScheme = colors, typography = plannerTypography(dark)) {
         Scaffold(containerColor = colors.background, topBar = {
             Surface(color = colors.background) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).heightIn(min = 56.dp),
@@ -160,7 +160,6 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
                 val wide = maxWidth >= 600.dp
-                if (!wide) BotanicalLeaves(dark, Modifier.align(Alignment.BottomStart).width(158.dp).height(210.dp))
                 val railWidth = if (maxWidth >= 950.dp) 172.dp else 132.dp
                 Row(Modifier.fillMaxSize()) {
                 if (wide && !searchOpen) {
@@ -177,7 +176,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     searchOpen = false; selected = when(section) { "План" -> 0; "Покупки" -> 1; "Заметки", "Фильмы" -> 2; "Рецепты" -> 3; else -> 4 }; request = when(section) { "Фильмы" -> "show-movies"; "Заметки" -> "show-notes"; "Дни рождения" -> "show-birthdays"; else -> "" }
                 }
                 else sectionState.SaveableStateProvider(selected) {
-                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, dark, request, consumeAdd, { addMenu = true },cycleDots)
+                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, request, consumeAdd, { addMenu = true },cycleDots)
                     else if (selected == 1) Shopping(shopping, request, consumeAdd, contentWide)
                     else if (selected == 2) NotesHome(notes, movies, contentWide, request, consumeAdd)
                     else if (selected == 3) Recipes(recipes, shopping, contentWide, sharedUrl, consumeShare, request, consumeAdd)
@@ -193,7 +192,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWide: Boolean, dark: Boolean, request: String, consumeAdd: () -> Unit, addMenu: () -> Unit, cycleDots:Set<LocalDate>) {
+private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWide: Boolean, request: String, consumeAdd: () -> Unit, addMenu: () -> Unit, cycleDots:Set<LocalDate>) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(request) { if (request == "task") { if (editingId == null) editingId = ""; consumeAdd() } }
@@ -275,17 +274,14 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
             }
             Holidays.names(LocalDate.parse(day)).forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             people.filter { BirthdayDates.occurrence(it, LocalDate.parse(day).year).toString() == day }.forEach { Text("День рождения: " + it.name, color = MaterialTheme.colorScheme.primary) }
-            Box(Modifier.fillMaxWidth()) {
-                BotanicalLeaves(dark, Modifier.align(Alignment.TopEnd).size(70.dp), opacity=.18f)
-                DailyProgress(tasks.count { it.completed }, tasks.size)
-            }
+            DailyProgress(tasks.count { it.completed }, tasks.size)
             if (maintenanceError) Text("Не удалось обновить повторения", color = MaterialTheme.colorScheme.error)
             if (day == today && movedCount > 0) Text("Перенесено задач: " + movedCount)
             if (day == today && overdue.isNotEmpty()) {
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
-            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary, contentColor=MaterialTheme.colorScheme.onPrimary) {
+            Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onPrimary) {
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("quick-add").combinedClickable(onClickLabel="Добавить дело", onLongClickLabel="Выбрать тип записи", onClick={ editingId="" }, onLongClick=addMenu).padding(10.dp),
                     horizontalArrangement=Arrangement.Center, verticalAlignment=Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_nav_add),null); Spacer(Modifier.width(8.dp)); Text("Добавить дело", style=MaterialTheme.typography.titleMedium)

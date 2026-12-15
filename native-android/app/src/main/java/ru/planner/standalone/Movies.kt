@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.*
@@ -87,9 +88,10 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     LaunchedEffect(request) { if (request == "movie") { if (!editing) open(null); consumeAdd() } }
     BackHandler(enabled = editing && !busy && !importing) { editing = false }
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
-        title = { Text("Импорт фильма") },
+        title = { Text("Импорт фильма по ссылке") },
         text = { Column {
-            OutlinedTextField(url, { url = it }, label = { Text("Ссылка на фильм") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { val clip = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip; url = clip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty() }) { Text("Вставить") } })
+            Text("Вставьте ссылку на страницу фильма, не на поисковую выдачу.")
+            OutlinedTextField(url, { url = it; error = "" }, enabled = !busy, singleLine = true, label = { Text("Ссылка на фильм") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { val clip = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip; url = clip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty() }) { Text("Вставить") } })
             if (busy) LinearProgressIndicator()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         } },
@@ -118,10 +120,14 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(state = listingScroll, contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, modifier = Modifier.testTag("movie-list"), contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Фильмы", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск фильмов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
-            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Добавить фильм") }; TextButton(enabled = !editing && !busy, onClick = { url = ""; error = ""; importing = true }) { Text("Импорт по ссылке") } }
+            item { PlannerCard {
+                Text("Добавление фильма", style = MaterialTheme.typography.titleMedium)
+                PlannerButton(enabled = !editing && !busy, onClick = { url = ""; error = ""; importing = true }, modifier = Modifier.fillMaxWidth().testTag("movie-import-link")) { Text("Импорт по ссылке") }
+                OutlinedButton(enabled = !editing && !busy, onClick = { open(null) }, modifier = Modifier.fillMaxWidth()) { Text("Добавить фильм") }
+            } }
             item { FilterChip(filter.isBlank(), { filter = "" }, label = { Text("Все фильмы") }) }
             items(statuses) { value -> FilterChip(filter == value, { filter = value }, label = { Text(value) }) }
             val visible = movies.filter { (filter.isBlank() || it.status == filter) && (it.title.contains(query, true) || it.genre.contains(query, true)) }

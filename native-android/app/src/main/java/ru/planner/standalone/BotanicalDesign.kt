@@ -46,7 +46,7 @@ internal fun DailyProgress(done: Int, total: Int, modifier: Modifier = Modifier)
                 val inset = sw / 2
                 val bounds = Size(size.width - sw, size.height - sw)
                 drawArc(colors.primaryContainer, -90f, 360f, false, Offset(inset,inset), bounds, style = Stroke(sw, cap = StrokeCap.Round))
-                if (percent > 0) drawArc(colors.primary, -90f, percent * 3.6f, false, Offset(inset,inset), bounds, style = Stroke(sw, cap = StrokeCap.Round))
+                if (percent > 0) drawArc(plannerActionColor(colors), -90f, percent * 3.6f, false, Offset(inset,inset), bounds, style = Stroke(sw, cap = StrokeCap.Round))
             }
             Text(if(total==0) "—" else if(percent==100) "✓" else "$percent%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
@@ -61,9 +61,9 @@ internal fun DailyProgress(done: Int, total: Int, modifier: Modifier = Modifier)
 @Composable
 internal fun BotanicalRail(dark: Boolean, destinations: List<Int>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val icons = listOf(R.drawable.ic_nav_plan,R.drawable.ic_nav_shopping,R.drawable.ic_nav_notes,R.drawable.ic_nav_recipes,R.drawable.ic_nav_menu)
-    Box(modifier.fillMaxHeight()) {
-        BotanicalLeaves(dark, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(230.dp))
-        Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    BoxWithConstraints(modifier.fillMaxHeight()) {
+        val showLeaves = maxHeight >= 450.dp
+        Column(Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             destinations.forEach { i ->
                 val active = i == selected
                 Surface(onClick = { onSelect(i) }, shape = RoundedCornerShape(14.dp),
@@ -79,6 +79,10 @@ internal fun BotanicalRail(dark: Boolean, destinations: List<Int>, selected: Int
                         }
                     }
                 }
+            }
+            if (showLeaves) {
+                Spacer(Modifier.weight(1f))
+                BotanicalLeaves(dark, Modifier.fillMaxWidth().height(125.dp).testTag("rail-decoration"), opacity = .42f)
             }
         }
     }

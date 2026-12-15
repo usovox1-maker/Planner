@@ -3,6 +3,9 @@ package ru.planner.standalone
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -105,6 +108,18 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var transfer by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
+    var transferIngredients by rememberSaveable { mutableStateOf("") }
+    var selectedIngredients by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
+    var newListTitle by rememberSaveable { mutableStateOf("Покупки") }
+    var transferError by rememberSaveable { mutableStateOf("") }
+    fun startTransfer(text: String) {
+        transferIngredients = text
+        selectedIngredients = ArrayList(Ingredients.parse(text).indices.toList())
+        target = lists.firstOrNull()?.id ?: ""
+        newListTitle = "Покупки"
+        transferError = ""
+        transfer = true
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf("") }
@@ -217,24 +232,74 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             }
         }) { Text("Импортировать") } },
         dismissButton = { TextButton(enabled = !busy, onClick = { importDialog = false; error = "" }) { Text("Отмена") } })
-    if (transfer) AlertDialog(onDismissRequest = { if (!busy) transfer = false },
-        title = { Text("Добавить ингредиенты в покупки") },
-        text = { LazyColumn {
-            if (lists.isEmpty()) item { Text("Сначала создай список в разделе «Покупки».") }
-            items(lists, key = { it.id }) { list ->
-                Row { RadioButton(target == list.id, { target = list.id }); Text(list.title, Modifier.padding(top = 12.dp)) }
-            }
-            items(Ingredients.parse(ingredients)) { ingredient ->
-                Text(listOf(ingredient.title, ingredient.quantity, ingredient.unit).filter { it.isNotBlank() }.joinToString(" "))
-            }
-        } },
-        confirmButton = { TextButton(enabled = !busy && lists.any { it.id == target } && Ingredients.parse(ingredients).isNotEmpty(), onClick = {
-            val entries = Ingredients.parse(ingredients)
-            val listId = target
-            busy = true
-            scope.launch { try { shopping.addIngredients(listId, entries); transfer = false; message = "Ингредиенты добавлены"; error = "" } catch (e: Exception) { error = "Не удалось добавить ингредиенты"; transfer = false } finally { busy = false } }
-        }) { Text("Добавить") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = { transfer = false }) { Text("Отмена") } })
+    if (transfer) {
+        val entries = Ingredients.parse(transferIngredients)
+        val chosen = entries.filterIndexed { index, _ -> index in selectedIngredients }
+        AlertDialog(onDismissRequest = { if (!busy) transfer = false },
+            title = { Text("Добавить ингредиенты в покупки") },
+            text = { LazyColumn(modifier = Modifier.testTag("transfer-dialog-list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item { Text("Куда добавить?", style = MaterialTheme.typography.titleMedium) }
+                items(lists, key = { it.id }) { list ->
+                    Row(Modifier.fillMaxWidth().selectable(selected = target == list.id, enabled = !busy,
+                        role = Role.RadioButton, onClick = { target = list.id; transferError = "" }).heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = target == list.id, onClick = null)
+                        Spacer(Modifier.width(8.dp)); Text(list.title)
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth().selectable(selected = target.isEmpty(), enabled = !busy,
+                        role = Role.RadioButton, onClick = { target = ""; transferError = "" }).heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = target.isEmpty(), onClick = null)
+                        Spacer(Modifier.width(8.dp)); Text("Создать новый список")
+                    }
+                    if (target.isEmpty()) OutlinedTextField(newListTitle, { newListTitle = it }, enabled = !busy,
+                        label = { Text("Название списка") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                item {
+                    Text("Ингредиенты: выбрано ${chosen.size} из ${entries.size}", style = MaterialTheme.typography.titleMedium)
+                    TextButton(enabled = !busy, onClick = {
+                        selectedIngredients = if (chosen.size == entries.size) arrayListOf() else ArrayList(entries.indices.toList())
+                    }) { Text(if (chosen.size == entries.size) "Снять все отметки" else "Выбрать все") }
+                }
+                items(entries.size) { index ->
+                    val entry = entries[index]
+                    val checked = index in selectedIngredients
+                    Row(Modifier.fillMaxWidth().testTag("transfer-ingredient-$index").toggleable(value = checked, enabled = !busy,
+                        role = Role.Checkbox, onValueChange = { value ->
+                            selectedIngredients = ArrayList(selectedIngredients.filter { it != index }.let { if (value) it + index else it })
+                        }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = checked, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(listOf(entry.title, entry.quantity, entry.unit).filter { it.isNotBlank() }.joinToString(" "))
+                    }
+                }
+                if (transferError.isNotBlank()) item { Text(transferError, color = MaterialTheme.colorScheme.error) }
+                if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            } },
+            confirmButton = { PlannerButton(enabled = !busy && chosen.isNotEmpty() &&
+                (if (target.isEmpty()) newListTitle.isNotBlank() else lists.any { it.id == target }), onClick = {
+                val newList = if (target.isEmpty()) ShoppingList(UUID.randomUUID().toString(), newListTitle.trim()) else null
+                val listId = newList?.id ?: target
+                val listName = newList?.title ?: lists.firstOrNull { it.id == listId }?.title.orEmpty()
+                busy = true
+                scope.launch {
+                    try {
+                        if (newList != null) shopping.createListWithIngredients(newList, chosen)
+                        else shopping.addIngredients(listId, chosen)
+                        transfer = false
+                        message = "Список «$listName»: ингредиенты добавлены (${chosen.size})."
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { transferError = "Не удалось добавить ингредиенты. Проверьте список и повторите." }
+                    finally { busy = false }
+                }
+            }) { Text("Добавить") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { transfer = false }) { Text("Отмена") } })
+    }
+    if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" },
+        title = { Text("Готово") }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { message = "" }) { Text("Закрыть") } })
     if (newGroup) AlertDialog(onDismissRequest = { newGroup = false }, title = { Text("Новая группа") },
         text = { OutlinedTextField(groupName, { groupName = it }, label = { Text("Название") }, trailingIcon = { VoiceInput { groupName = it } }) },
         confirmButton = { TextButton(enabled = groupName.isNotBlank() && !busy, onClick = {
@@ -251,7 +316,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск рецептов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
             item { PlannerCard {
                 Text("Добавление рецепта", style = MaterialTheme.typography.titleMedium)
-                Button(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Импорт по ссылке") }
+                PlannerButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Импорт по ссылке") }
                 OutlinedButton(enabled = !editing && !busy, onClick = { open(null) }, modifier = Modifier.fillMaxWidth()) { Text("Новый рецепт вручную") }
                 TextButton(enabled = !busy, onClick = { newGroup = true }) { Text("Новая группа") }
             } }
@@ -278,6 +343,10 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         }
                     }
                 }
+                OutlinedButton(enabled = !editing && !busy && Ingredients.parse(recipe.ingredients).isNotEmpty(),
+                    onClick = { startTransfer(recipe.ingredients) }, modifier = Modifier.fillMaxWidth().testTag("recipe-transfer-" + recipe.id)) {
+                    Text("Ингредиенты в покупки")
+                }
                 TrashButton(recipe.title, !editing) { trash, now -> trash.trashRecipe(recipe.id, now) }
             }
             if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
@@ -299,6 +368,10 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val editor: @Composable () -> Unit = {
         if (editing) Column(Modifier.fillMaxSize()) {
             EditorHeader("Рецепт", busy, title.isNotBlank() && photo.isNotBlank(), { editing = false }, ::saveRecipe)
+            PlannerButton(enabled = !busy && Ingredients.parse(ingredients).isNotEmpty(),
+                onClick = { startTransfer(ingredients) }, modifier = Modifier.fillMaxWidth().testTag("editor-transfer")) {
+                Text("Ингредиенты в покупки")
+            }
             if (photo.isBlank()) Text("Главное фото обязательно", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -315,7 +388,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(ingredients, { ingredients = it }, trailingIcon = { VoiceInput { spoken -> ingredients = if (ingredients.isBlank()) spoken else ingredients + " " + spoken } }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
-            item { Text("Например: Мука; 500; г"); TextButton(enabled = !busy && Ingredients.parse(ingredients).isNotEmpty(), onClick = { target = ""; message = ""; transfer = true }) { Text("В список покупок") }; if (message.isNotBlank()) Text(message) }
+            item { Text("Например: Мука; 500; г") }
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             items(steps.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinct().toList(), key = { "step:" + it }) { step ->
                 Text(step, style = MaterialTheme.typography.labelMedium)

@@ -158,7 +158,7 @@ private fun CycleGate(back: () -> Unit, trashInitiallyOpen: Boolean = false) {
             Text(if (configured) "Введи PIN-код" else "Создай PIN-код из 6–12 цифр")
             OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("PIN-код") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             if (!configured) OutlinedTextField(confirmation, { confirmation = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("Повтори PIN-код") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-            Button(enabled = !busy && pin.length >= 6 && (configured || pin == confirmation), onClick = {
+            PlannerButton(enabled = !busy && pin.length >= 6 && (configured || pin == confirmation), onClick = {
                 val candidate = pin
                 val attemptGeneration = generation
                 busy = true; pin = ""; confirmation = ""; error = ""

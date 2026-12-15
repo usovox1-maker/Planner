@@ -56,8 +56,16 @@ interface ShoppingDao {
     }
     @Insert suspend fun addItem(item: ShoppingItem)
     @Update suspend fun updateItem(item: ShoppingItem)
+    @Query("SELECT EXISTS(SELECT 1 FROM shopping_lists WHERE id = :id AND deletedAt = 0)")
+    suspend fun activeListExists(id: String): Boolean
+    @Transaction
+    suspend fun createListWithIngredients(list: ShoppingList, ingredients: List<Ingredient>) {
+        addList(list)
+        addIngredients(list.id, ingredients)
+    }
     @Transaction
     suspend fun addIngredients(listId: String, ingredients: List<Ingredient>) {
+        check(activeListExists(listId)) { "Список недоступен" }
         val existing = snapshot(listId).filterNot { it.bought }.toMutableList()
         for (ingredient in ingredients) {
             val match = existing.firstNotNullOfOrNull { item ->
@@ -231,7 +239,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 Text("Куплено: ${products.count{it.bought}} из ${products.size}")
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Режим магазина",Modifier.weight(1f));Switch(storeMode,{storeMode=it})}
                 LinearProgressIndicator(progress={if(products.isEmpty())0f else products.count{it.bought}.toFloat()/products.size},modifier=Modifier.fillMaxWidth())
-                if(!storeMode)Button(onClick={openProduct()},modifier=Modifier.fillMaxWidth()){Text("Добавить продукт")}
+                if(!storeMode)PlannerButton(onClick={openProduct()},modifier=Modifier.fillMaxWidth()){Text("Добавить продукт")}
             } else Text("Создайте первый список покупок.")
             if(!storeMode) {
                 OutlinedButton(onClick={listTitle="";repeatId="";addAfterList=false;listDialog=true},modifier=Modifier.fillMaxWidth()){Text("Новый список")}

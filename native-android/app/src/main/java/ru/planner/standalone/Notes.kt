@@ -81,7 +81,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         LazyColumn(state = listingScroll, contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Заметки", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск заметок") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
-            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новая заметка") } }
+            item { PlannerButton(enabled = !editing, onClick = { open(null) }) { Text("Новая заметка") } }
             item { TextButton(onClick = { creatingFolder = true }) { Text("Новая папка") } }
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все заметки") }) }
             items(folders, key = { "folder-" + it.id }) { folder ->

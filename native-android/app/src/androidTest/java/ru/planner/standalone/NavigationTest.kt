@@ -1,6 +1,7 @@
 package ru.planner.standalone
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
@@ -122,6 +123,76 @@ class NavigationTest {
         click("Назад")
         click("Цикл · защищённый раздел")
         compose.onNodeWithText("PIN-код").assertExists()
+    }
+    @Test fun movieImportActionIsVisibleAndValidatesLink() {
+        click("Заметки")
+        click("Фильмы")
+        compose.onNodeWithTag("movie-import-link").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Импорт фильма по ссылке").assertExists()
+        compose.onNode(hasText("Импортировать") and hasClickAction()).assertIsNotEnabled()
+        field("Ссылка на фильм", "https://en.wikipedia.org/wiki/Inception")
+        compose.onNode(hasText("Импортировать") and hasClickAction()).assertIsEnabled()
+        capture("movie-import-dialog")
+        click("Отмена")
+    }
+
+    @Test fun recipeTransfersSelectedIngredientsAndMergesQuantities() {
+        val db = PlannerDb.get(compose.activity)
+        val id = java.util.UUID.randomUUID().toString()
+        val listId = java.util.UUID.randomUUID().toString()
+        val title = "Тест переноса " + id.take(8)
+        val listName = "Список для рецепта " + id.take(8)
+        kotlinx.coroutines.runBlocking {
+            db.recipes().save(Recipe(id, null, title, "Мука; 500; г\nСоль; 2; г", "Смешать", "", "", "", ""))
+            db.shopping().addList(ShoppingList(listId, listName))
+            db.shopping().addItem(ShoppingItem("existing-$id", listId, "Мука", "1", "кг", "Прочее"))
+        }
+        click("Рецепты")
+        val listing = compose.onNodeWithTag("recipe-list")
+        listing.performScrollToNode(hasTestTag("recipe-transfer-$id"))
+        compose.onNodeWithTag("recipe-transfer-$id").performClick()
+        val dialog = compose.onNodeWithTag("transfer-dialog-list")
+        dialog.performScrollToNode(hasText(listName))
+        click(listName)
+        dialog.performScrollToNode(hasTestTag("transfer-ingredient-1"))
+        compose.onNodeWithTag("transfer-ingredient-1").assertIsOn().performClick()
+        compose.onNodeWithTag("transfer-ingredient-1").assertIsOff()
+        capture("recipe-transfer")
+        click("Добавить")
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Список «$listName»: ингредиенты добавлены (1).").fetchSemanticsNodes().isNotEmpty() }
+        click("Закрыть")
+        val result = kotlinx.coroutines.runBlocking { db.shopping().snapshot(listId) }
+        org.junit.Assert.assertEquals(1, result.size)
+        org.junit.Assert.assertEquals("1.5", result.single().quantity)
+        org.junit.Assert.assertEquals("кг", result.single().unit)
+        listing.performScrollToNode(hasText(title))
+        click(title)
+        compose.onNodeWithTag("editor-transfer").assertIsDisplayed().performClick()
+        dialog.performScrollToNode(hasText("Создать новый список"))
+        click("Создать новый список")
+        dialog.performScrollToNode(hasText("Название списка"))
+        val newName = "Новый список " + id.take(8)
+        compose.onNode(hasText("Название списка") and hasSetTextAction()).performTextReplacement(newName)
+        click("Добавить")
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Список «$newName»: ингредиенты добавлены (2).").fetchSemanticsNodes().isNotEmpty() }
+        click("Закрыть")
+        kotlinx.coroutines.runBlocking {
+            val created = db.shopping().lists().first().single { it.title == newName }
+            val items = db.shopping().snapshot(created.id)
+            org.junit.Assert.assertEquals(setOf("Мука", "Соль"), items.map { it.title }.toSet())
+            org.junit.Assert.assertEquals("500", items.single { it.title == "Мука" }.quantity)
+        }
+    }
+
+    @Test fun lightThemeHasBlackTextAndGreenActionContrast() {
+        val colors = plannerColors(false)
+        val black = androidx.compose.ui.graphics.Color.Black
+        listOf(colors.primary, colors.onBackground, colors.onSurface, colors.onSurfaceVariant,
+            colors.onPrimaryContainer, colors.onSecondaryContainer, colors.onTertiaryContainer).forEach {
+            org.junit.Assert.assertEquals(black, it)
+        }
+        org.junit.Assert.assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, plannerTypography(false).bodyLarge.fontWeight)
+        org.junit.Assert.assertTrue((colors.onPrimary.luminance() + .05f) / (plannerActionColor(colors).luminance() + .05f) >= 4.5f)
     }
     @Test fun savedRecipeShowsMainPhotoInListAndEditor() {
         val context = compose.activity

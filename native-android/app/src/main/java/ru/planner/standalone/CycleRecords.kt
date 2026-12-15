@@ -261,7 +261,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         run { OutlinedTextField(symptoms, { symptoms = it }, trailingIcon = { PrivateVoiceInput { spoken -> symptoms = if (symptoms.isBlank()) spoken else symptoms + " " + spoken } }, enabled = ready && !busy, label = { Text("Симптомы") }, modifier = Modifier.fillMaxWidth()) }
         run { OutlinedTextField(note, { note = it }, trailingIcon = { PrivateVoiceInput { spoken -> note = if (note.isBlank()) spoken else note + " " + spoken } }, enabled = ready && !busy, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
         run {
-            Button(enabled = ready && !busy, onClick = {
+            PlannerButton(enabled = ready && !busy, onClick = {
                 val entry = CycleEntry(date.toString(), bleeding, symptoms, note)
                 busy = true
                 scope.launch {
@@ -294,7 +294,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){editor()}
         } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             summary(); calendar()
-            Button(enabled=ready&&!busy,onClick={editorOpen=true},modifier=Modifier.fillMaxWidth()){Text("Записать выбранный день")}
+            PlannerButton(enabled=ready&&!busy,onClick={editorOpen=true},modifier=Modifier.fillMaxWidth()){Text("Записать выбранный день")}
             history()
             TextButton(enabled=ready&&!busy,onClick={trashOpen=true}){Text("Защищённая корзина")}
             if(editorOpen) androidx.compose.ui.window.Dialog(onDismissRequest={if(!busy)editorOpen=false}){
