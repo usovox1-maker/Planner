@@ -37,6 +37,16 @@ interface ShoppingDao {
     @Query("SELECT * FROM shopping_items WHERE listId = :id ORDER BY bought, category, title")
     fun items(id: String): Flow<List<ShoppingItem>>
     @Insert suspend fun addList(list: ShoppingList)
+    @Query("SELECT * FROM shopping_items WHERE listId = :id")
+    suspend fun snapshot(id: String): List<ShoppingItem>
+    @Query("SELECT DISTINCT category FROM shopping_items ORDER BY category")
+    fun categories(): Flow<List<String>>
+    @Transaction
+    suspend fun repeatList(source: String, target: ShoppingList) {
+        val entries = snapshot(source)
+        addList(target)
+        entries.forEach { addItem(it.copy(id = UUID.randomUUID().toString(), listId = target.id, bought = false)) }
+    }
     @Insert suspend fun addItem(item: ShoppingItem)
     @Query("SELECT category FROM product_categories WHERE name = :name")
     suspend fun rememberedCategory(name: String): String?
@@ -95,12 +105,34 @@ fun Shopping(dao: ShoppingDao) {
     val frequent = remember(history) { history.groupBy { it.name }.values.sortedByDescending { it.size }.map { it.first() } }
     var error by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val activity = LocalContext.current as? Activity
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("shopping_display", android.content.Context.MODE_PRIVATE) }
+    var grouped by remember { mutableStateOf(prefs.getBoolean("grouped", true)) }
+    var order by remember { mutableStateOf(prefs.getString("order", "[]") ?: "[]") }
+    val allGroups by remember(dao) { dao.categories() }.collectAsStateWithLifecycle(emptyList())
+    val orderedGroups = remember(order, allGroups) {
+        val json = org.json.JSONArray(order)
+        ((0 until json.length()).map { json.getString(it) } + allGroups).distinct().filter { it in allGroups }
+    }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var repeatSource by rememberSaveable { mutableStateOf("") }
+    var repeatTitle by rememberSaveable { mutableStateOf("") }
+    val activity = context as? Activity
     DisposableEffect(activity, storeMode) {
         if (storeMode) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { if (storeMode) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     val products by remember(selected) { dao.items(selected) }.collectAsStateWithLifecycle(emptyList())
+    if (repeatSource.isNotBlank()) AlertDialog(onDismissRequest = { repeatSource = "" },
+        title = { Text("Повторить список") },
+        text = { OutlinedTextField(repeatTitle, { repeatTitle = it }, label = { Text("Название нового списка") }) },
+        confirmButton = { TextButton(enabled = repeatTitle.isNotBlank(), onClick = {
+            val source = repeatSource
+            val target = ShoppingList(UUID.randomUUID().toString(), repeatTitle.trim())
+            scope.launch { try { dao.repeatList(source, target); selected = target.id; repeatSource = ""; error = false } catch (e: Exception) { error = true } }
+        }) { Text("Создать") } },
+        dismissButton = { TextButton(onClick = { repeatSource = "" }) { Text("Отмена") } })
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("Очистить историю покупок?") },
         text = { Text("Списки покупок останутся без изменений.") },
@@ -118,6 +150,24 @@ fun Shopping(dao: ShoppingDao) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Покупки", style = MaterialTheme.typography.headlineLarge) }
         if (!storeMode) {
+            item { TextButton(onClick = { showSettings = !showSettings }) { Text("Настройки групп") } }
+            if (showSettings) {
+                item { Row { Text("Группировка", Modifier.weight(1f)); Switch(grouped, { grouped = it; prefs.edit().putBoolean("grouped", it).apply() }) } }
+                items(orderedGroups, key = { "order-" + it }) { group ->
+                    Row {
+                        Text(group, Modifier.weight(1f))
+                        val index = orderedGroups.indexOf(group)
+                        fun move(delta: Int) {
+                            val next = orderedGroups.toMutableList()
+                            next.add(index + delta, next.removeAt(index))
+                            order = org.json.JSONArray(next).toString()
+                            prefs.edit().putString("order", order).apply()
+                        }
+                        TextButton(enabled = index > 0, onClick = { move(-1) }) { Text("↑") }
+                        TextButton(enabled = index < orderedGroups.lastIndex, onClick = { move(1) }) { Text("↓") }
+                    }
+                }
+            }
             item { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Скрыть историю" else "История покупок") } }
             if (showHistory) {
                 item {
@@ -140,7 +190,10 @@ fun Shopping(dao: ShoppingDao) {
                 }) { Text("Создать список") }
             }
             items(lists, key = { "list-" + it.id }) { list ->
-                FilterChip(selected = selected == list.id, onClick = { selected = list.id }, label = { Text(list.title) })
+                Row {
+                    FilterChip(selected = selected == list.id, onClick = { selected = list.id }, label = { Text(list.title) }, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { repeatSource = list.id; repeatTitle = list.title + " (копия)" }) { Text("Повторить") }
+                }
             }
         }
         if (lists.any { it.id == selected }) {
@@ -174,9 +227,11 @@ fun Shopping(dao: ShoppingDao) {
                     }
                 }
             }
-            products.filterNot { it.bought }.groupBy { it.category }.forEach { (group, entries) ->
-                item { Text(group, style = MaterialTheme.typography.titleMedium) }
-                items(entries, key = { it.id }) { product ->
+            val active = products.filterNot { it.bought }
+            val groupedItems = if (grouped) active.groupBy { it.category }.entries.sortedBy { orderedGroups.indexOf(it.key).let { i -> if (i < 0) Int.MAX_VALUE else i } }.map { it.key to it.value } else listOf("" to active)
+            groupedItems.forEach { (group, entries) ->
+                if (grouped) item { TextButton(onClick = { collapsed = ArrayList(if (group in collapsed) collapsed.filterNot { it == group } else collapsed + group) }) { Text((if (group in collapsed) "▸ " else "▾ ") + group) } }
+                if (!grouped || group !in collapsed) items(entries, key = { it.id }) { product ->
                     Column {
                         ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, true); error = false } catch (e: Exception) { error = true } } }
                         if (!storeMode) TextButton(onClick = { editingId = product.id; editedCategory = product.category }) { Text("Изменить группу") }
