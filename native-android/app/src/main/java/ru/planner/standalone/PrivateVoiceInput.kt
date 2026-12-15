@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
+import android.provider.Settings
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -40,6 +42,7 @@ internal fun SpeechControl(privateOnly: Boolean, onText: (String) -> Unit) {
     var choose by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var allowFallback by remember { mutableStateOf(false) }
+    var permissionProblem by remember { mutableStateOf(false) }
     var localRequest by remember { mutableStateOf(true) }
     var generation by remember { mutableIntStateOf(0) }
     fun diagnostic(e: Exception) {
@@ -61,6 +64,7 @@ internal fun SpeechControl(privateOnly: Boolean, onText: (String) -> Unit) {
         choose = false
         error = message
         allowFallback = fallback && !privateOnly
+        permissionProblem = false
     }
     fun speechIntent(local: Boolean) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -146,17 +150,17 @@ internal fun SpeechControl(privateOnly: Boolean, onText: (String) -> Unit) {
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startInline(localRequest)
-        else if (!granted) fail("Нет разрешения на микрофон. Включите его в настройках приложения или введите текст вручную.")
+        else if (!granted) { fail("Нет разрешения на микрофон. Разрешите микрофон в настройках приложения и повторите диктовку."); permissionProblem = true }
     }
     fun requestInline(local: Boolean) {
         localRequest = privateOnly || local
-        choose = false; error = ""; allowFallback = false
+        choose = false; error = ""; allowFallback = false; permissionProblem = false
         try {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                 startInline(localRequest)
             else permission.launch(Manifest.permission.RECORD_AUDIO)
         } catch (e: Exception) {
-            diagnostic(e); fail("Не удалось запросить доступ к микрофону. Введите текст вручную.")
+            diagnostic(e); fail("Не удалось запросить доступ к микрофону. Проверьте разрешение в настройках приложения."); permissionProblem = true
         }
     }
     fun startSystem() {
@@ -203,6 +207,11 @@ internal fun SpeechControl(privateOnly: Boolean, onText: (String) -> Unit) {
         dismissButton = { TextButton(onClick = { stop() }) { Text("Отмена") } })
     if (error.isNotBlank()) AlertDialog(onDismissRequest = { error = "" }, title = { Text("Голосовой ввод") },
         text = { Text(error) },
-        confirmButton = { TextButton(onClick = { if (allowFallback && !privateOnly) requestInline(false) else error = "" }) { Text(if (allowFallback) "Попробовать" else "Закрыть") } },
-        dismissButton = { if (allowFallback) TextButton(onClick = { error = "" }) { Text("Отмена") } })
+        confirmButton = { TextButton(onClick = {
+            if (permissionProblem) {
+                try { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); error="" }
+                catch(e:Exception){diagnostic(e); error="Откройте Настройки → Приложения → Планировщик → Разрешения → Микрофон."}
+            } else if (allowFallback && !privateOnly) requestInline(false) else error = ""
+        }) { Text(if (permissionProblem) "Настройки микрофона" else if (allowFallback) "Попробовать" else "Закрыть") } },
+        dismissButton = { if (allowFallback || permissionProblem) TextButton(onClick = { error = "" }) { Text(if(permissionProblem) "Закрыть" else "Отмена") } })
 }

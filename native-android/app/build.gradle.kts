@@ -11,8 +11,8 @@ android {
         applicationId = "ru.planner.standalone"
         minSdk = 28
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.0.4"
+        versionCode = 9
+        versionName = "1.0.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
@@ -25,6 +25,9 @@ android {
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Biometric 1.1.0 otherwise pulls Fragment 1.2.5, whose legacy request-code
+    // validator rejects ActivityResultRegistry's runtime permission/activity requests.
+    implementation("androidx.fragment:fragment:1.8.6")
     implementation("org.jsoup:jsoup:1.18.3")
     testImplementation("org.json:json:20240303")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

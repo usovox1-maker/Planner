@@ -1,6 +1,12 @@
 package ru.planner.standalone
 
 import android.app.Activity
+import android.app.Instrumentation
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.content.ContextCompat
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Handler
@@ -19,17 +25,67 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
+import org.junit.runners.MethodSorters
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class VoiceInteractionTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private fun section(index: Int) = compose.onNodeWithTag("nav-$index").performClick()
     private fun click(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
     private fun microphone() = compose.onAllNodesWithTag("voice-input").onFirst()
+
+    // No permission pre-grant: exercise the actual Android permission-controller UI.
+    @Test fun aActualMicrophonePermissionDialog() {
+        val context = compose.activity
+        assertEquals(PackageManager.PERMISSION_DENIED, ContextCompat.checkSelfPermission(context,android.Manifest.permission.RECORD_AUDIO))
+        section(0)
+        microphone().performClick()
+        compose.onNodeWithTag("voice-start-offline").performClick()
+        fun findAllow(node:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
+            if(node==null)return null
+            if(node.viewIdResourceName?.endsWith(":id/permission_allow_foreground_only_button")==true ||
+               node.viewIdResourceName?.endsWith(":id/permission_allow_button")==true)return node
+            for(i in 0 until node.childCount) findAllow(node.getChild(i))?.let{return it}
+            return null
+        }
+        var allow:AccessibilityNodeInfo?=null
+        val deadline=SystemClock.elapsedRealtime()+12000
+        while(allow==null&&SystemClock.elapsedRealtime()<deadline){
+            allow=findAllow(instrumentation.uiAutomation.rootInActiveWindow)
+            if(allow==null)SystemClock.sleep(150)
+        }
+        assertTrue("Android permission controller displayed Allow microphone button",allow!=null)
+        assertTrue(allow!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        compose.waitUntil(10000){ContextCompat.checkSelfPermission(context,android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED}
+        compose.waitUntil(10000){compose.onAllNodesWithText("Слушаю…").fetchSemanticsNodes().isNotEmpty()||compose.onAllNodesWithText("Закрыть").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Не удалось запросить доступ к микрофону.",substring=true).assertDoesNotExist()
+        if(compose.onAllNodesWithText("Отмена").fetchSemanticsNodes().isNotEmpty())click("Отмена")
+        else if(compose.onAllNodesWithText("Закрыть").fetchSemanticsNodes().isNotEmpty())click("Закрыть")
+        compose.onNodeWithTag("day-progress").assertExists()
+    }
+
+    // Real ActivityResultRegistry and FragmentActivity; monitor intercepts only
+    // the external recognizer's response, after Android accepts the launch code.
+    @Test fun bActualSystemRecognitionLaunch() {
+        val spoken="реальныйзапуск"
+        val response=Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,arrayListOf(spoken))
+        val monitor=instrumentation.addMonitor(IntentFilter(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),Instrumentation.ActivityResult(Activity.RESULT_OK,response),true)
+        try {
+            section(0)
+            microphone().performClick()
+            compose.onNodeWithTag("voice-start-system").performClick()
+            compose.waitUntil(10000){monitor.hits>0}
+            compose.waitUntil(10000){compose.onAllNodes(hasSetTextAction() and hasText(spoken,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            assertEquals(1,monitor.hits)
+        } finally {instrumentation.removeMonitor(monitor)}
+    }
 
     // AndroidX ActivityResultRegistry test double. It tests the real Compose click,
     // launch contract, language extras, result callback, and field insertion. No fake microphone audio.
