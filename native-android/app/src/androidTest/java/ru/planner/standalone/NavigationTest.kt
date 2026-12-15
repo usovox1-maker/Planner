@@ -13,6 +13,19 @@ class NavigationTest {
     private fun click(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
     private fun field(label: String, value: String) =
         compose.onNode(hasText(label) and hasSetTextAction()).performTextInput(value)
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val bitmap = ui.takeScreenshot() ?: return
+        try {
+            val pipes = ui.executeShellCommandRw("mkdir -p /sdcard/Download/planner-tests; cat > /sdcard/Download/planner-tests/$name.png")
+            pipes[0].close()
+            android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        } finally { bitmap.recycle() }
+    }
     @Test fun menuAndTrashNavigate() {
         click("Меню")
         click("Корзина")
@@ -23,9 +36,22 @@ class NavigationTest {
         compose.onAllNodesWithTag("voice-input").onFirst().assertExists()
         val title = "Тестовая задача " + System.nanoTime()
         field("Название",title)
+        compose.activityRule.scenario.recreate()
+        compose.onNode(hasText("Название") and hasSetTextAction()).assertTextContains(title)
         click("Сохранить")
         compose.waitUntil(10000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(title).assertExists()
+        capture("task-created")
+        click(title)
+        compose.onNode(hasText("Название") and hasSetTextAction()).performTextReplacement(title + " изменена")
+        click("Сохранить")
+        compose.waitUntil(10000) { compose.onAllNodesWithText(title + " изменена").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Поиск").performClick()
+        field("Поиск по приложению", title)
+        compose.waitUntil(10000) { compose.onAllNodesWithText(title + " изменена").fetchSemanticsNodes().isNotEmpty() }
+        click(title + " изменена")
+        click("Открыть раздел")
+        compose.onNodeWithText("План на день").assertExists()
     }
     @Test fun shoppingQuickAddCreatesListAndProduct() {
         click("Покупки")
@@ -38,6 +64,7 @@ class NavigationTest {
         field("Продукт","Тестовый продукт")
         click("Сохранить")
         compose.waitUntil(10000) { compose.onAllNodesWithText("Тестовый продукт").fetchSemanticsNodes().isNotEmpty() }
+        capture("shopping-created")
     }
     @Test fun noteEditorAndRecipeImportDialog() {
         click("Заметки")
@@ -47,6 +74,7 @@ class NavigationTest {
         field("Текст","Текст проверки")
         click("Сохранить")
         compose.waitUntil(10000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        capture("note-created")
         click("Рецепты")
         click("Импорт по ссылке")
         compose.onNodeWithText("Импорт рецепта по ссылке").assertExists()
@@ -76,5 +104,20 @@ class NavigationTest {
         click("Назад")
         click("Цикл · защищённый раздел")
         compose.onNodeWithText("PIN-код").assertExists()
+    }
+    @Test fun liveRecipeImportFromLink() {
+        click("Рецепты")
+        click("Импорт по ссылке")
+        field("Ссылка на рецепт", "https://www.russianfood.com/recipes/recipe.php?rid=177829")
+        click("Импортировать")
+        compose.waitUntil(90000) {
+            compose.onAllNodesWithContentDescription("Фото рецепта").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("Не удалось импортировать:", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Фото рецепта").assertExists()
+        compose.onNode(hasText("Сохранить") and hasClickAction()).assertIsEnabled()
+        capture("recipe-import-preview")
+        click("Сохранить")
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Рагу из курицы и картофеля").fetchSemanticsNodes().isNotEmpty() }
     }
 }

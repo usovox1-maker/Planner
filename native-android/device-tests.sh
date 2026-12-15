@@ -8,8 +8,10 @@ case "$1" in
 esac
 adb shell wm density 420
 mkdir -p screenshots
+adb shell rm -rf /sdcard/Download/planner-tests
 status=0
 gradle --no-daemon :app:connectedDebugAndroidTest || status=$?
+adb pull /sdcard/Download/planner-tests screenshots/ || true
 # The instrumentation runner uninstalls the tested package after completing.
 # Reinstall the same debug APK before capturing the visual matrix.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
