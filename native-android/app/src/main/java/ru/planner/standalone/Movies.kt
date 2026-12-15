@@ -1,6 +1,13 @@
 package ru.planner.standalone
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -16,7 +23,7 @@ import java.util.UUID
 import java.time.LocalDate
 
 @Entity(tableName = "movies")
-data class Movie(@PrimaryKey val id: String, val title: String, val year: String, val genre: String, val description: String, val status: String, val rating: Int, val comment: String, val source: String, val watchedAt: String)
+data class Movie(@PrimaryKey val id: String, val title: String, val year: String, val genre: String, val description: String, val status: String, val rating: Int, val comment: String, val source: String, val watchedAt: String, @ColumnInfo(defaultValue = "''") val poster: String = "")
 
 @Dao
 interface MovieDao {
@@ -63,18 +70,51 @@ fun Movies(dao: MovieDao, wide: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var poster by rememberSaveable { mutableStateOf("") }
+    var importing by rememberSaveable { mutableStateOf(false) }
+    var url by rememberSaveable { mutableStateOf("") }
     fun open(movie: Movie?) {
         id = movie?.id ?: UUID.randomUUID().toString()
         title = movie?.title.orEmpty(); year = movie?.year.orEmpty(); genre = movie?.genre.orEmpty()
         description = movie?.description.orEmpty(); status = movie?.status ?: statuses.first()
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
-        watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
+        poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
     }
+    if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
+        title = { Text("Импорт фильма") },
+        text = { Column {
+            OutlinedTextField(url, { url = it }, label = { Text("HTTPS-ссылка") })
+            if (busy) LinearProgressIndicator()
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        } },
+        confirmButton = { TextButton(enabled = !busy && url.trim().startsWith("https://"), onClick = {
+            val address = url.trim()
+            if (movies.any { it.source.trimEnd('/') == address.trimEnd('/') }) error = "Фильм с этой ссылкой уже есть"
+            else {
+                busy = true
+                scope.launch {
+                    try {
+                        val result = withContext(Dispatchers.IO) { MovieImporter.fetch(address) }
+                        if (movies.any { it.title.equals(result.title, true) && it.year.isNotBlank() && it.year == result.year }) {
+                            error = "Фильм с таким названием и годом уже есть"
+                        } else {
+                            val local = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.poster, "movie_posters") }.getOrDefault("") }
+                            open(null)
+                            title = result.title; year = result.year; genre = result.genre; description = result.description; source = address; poster = local
+                            importing = false
+                        }
+                    } catch (e: Exception) { error = "Не удалось импортировать фильм. Можно добавить вручную." }
+                    finally { busy = false }
+                }
+            }
+        }) { Text("Импортировать") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { importing = false; error = "" }) { Text("Отмена") } })
     val listing: @Composable () -> Unit = {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Фильмы", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
-            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Добавить фильм") } }
+            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Добавить фильм") }; TextButton(enabled = !editing && !busy, onClick = { url = ""; error = ""; importing = true }) { Text("Импорт по ссылке") } }
             item { FilterChip(filter.isBlank(), { filter = "" }, label = { Text("Все фильмы") }) }
             items(statuses) { value -> FilterChip(filter == value, { filter = value }, label = { Text(value) }) }
             val visible = movies.filter { (filter.isBlank() || it.status == filter) && (it.title.contains(query, true) || it.genre.contains(query, true)) }
@@ -82,6 +122,7 @@ fun Movies(dao: MovieDao, wide: Boolean) {
             items(visible, key = { it.id }) { movie ->
                 OutlinedButton(enabled = !editing, onClick = { open(movie) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
+                        MoviePoster(movie.poster)
                         Text(movie.title, style = MaterialTheme.typography.titleMedium)
                         Text(listOf(movie.year, movie.status).filter { it.isNotBlank() }.joinToString(" · "))
                         if (movie.watchedAt.isNotBlank()) Text("Просмотрено: " + movie.watchedAt)
@@ -92,7 +133,7 @@ fun Movies(dao: MovieDao, wide: Boolean) {
     }
     val editor: @Composable () -> Unit = {
         if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Карточка фильма", style = MaterialTheme.typography.titleLarge) }
+            item { Text("Карточка фильма", style = MaterialTheme.typography.titleLarge); MoviePoster(poster) }
             item { OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }) }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
@@ -106,7 +147,7 @@ fun Movies(dao: MovieDao, wide: Boolean) {
             item { if (watchedAt.isNotBlank()) Text("Дата просмотра: " + watchedAt) }
             item {
                 Button(enabled = !busy && title.isNotBlank(), onClick = {
-                    val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt)
+                    val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt, poster)
                     busy = true
                     scope.launch { try { dao.save(movie); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить фильм" } finally { busy = false } }
                 }) { Text("Сохранить") }
@@ -118,4 +159,16 @@ fun Movies(dao: MovieDao, wide: Boolean) {
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.weight(1f)) { listing() }; Box(Modifier.weight(1f)) { editor() }
     } else if (editing) editor() else listing()
+}
+
+@Composable
+private fun MoviePoster(name: String) {
+    val context = LocalContext.current
+    var bitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(name) {
+        bitmap = withContext(Dispatchers.IO) {
+            if (name.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "movie_posters"), name).path, BitmapFactory.Options().apply { inSampleSize = 2 })
+        }
+    }
+    bitmap?.let { Image(it.asImageBitmap(), "Постер фильма", Modifier.heightIn(max = 180.dp)) }
 }

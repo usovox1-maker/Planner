@@ -16,7 +16,7 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class], version = 7, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class], version = 8, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
@@ -56,6 +56,10 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(6, 7) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS movies (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, year TEXT NOT NULL, genre TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL, rating INTEGER NOT NULL, comment TEXT NOT NULL, source TEXT NOT NULL, watchedAt TEXT NOT NULL)")
+                }
+            }, object : androidx.room.migration.Migration(7, 8) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE movies ADD COLUMN poster TEXT NOT NULL DEFAULT ''")
                 }
             }).build().also { instance = it }
         }

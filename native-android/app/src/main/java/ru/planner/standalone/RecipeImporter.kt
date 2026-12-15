@@ -12,7 +12,7 @@ import java.util.UUID
 data class ImportedRecipe(val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val image: String, val source: String)
 
 object RecipeImporter {
-    private fun download(address: String, limit: Int): ByteArray {
+    internal fun download(address: String, limit: Int): ByteArray {
         var url = URL(address)
         repeat(5) {
             require(url.protocol == "https" && url.userInfo == null)
@@ -76,13 +76,13 @@ object RecipeImporter {
             if (picture.isBlank()) "" else URL(URL(source), picture).toString(), source)
     }
     fun fetch(source: String): ImportedRecipe = parse(download(source, 4 * 1024 * 1024).toString(Charsets.UTF_8), source)
-    fun savePhoto(context: Context, address: String): String {
+    fun savePhoto(context: Context, address: String, folder: String = "recipe_photos"): String {
         if (address.isBlank()) return ""
         val bytes = download(address, 20 * 1024 * 1024)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         require(options.outWidth > 0 && options.outHeight > 0)
-        val file = File(File(context.filesDir, "recipe_photos").apply { mkdirs() }, UUID.randomUUID().toString())
+        val file = File(File(context.filesDir, folder).apply { mkdirs() }, UUID.randomUUID().toString())
         try { file.writeBytes(bytes); return file.name } catch (e: Exception) { file.delete(); throw e }
     }
 }
