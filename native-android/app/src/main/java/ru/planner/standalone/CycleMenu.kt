@@ -27,11 +27,14 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     var birthdayOpen by remember { mutableStateOf(false) }
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(request) { if (request == "birthday") { settingsOpen = false; opened = false; birthdayOpen = true } }
-    if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
+    var trashOpen by remember { mutableStateOf(false) }
+    if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).notes()) { trashOpen = false }
+    else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
     else if (opened) CycleGate { opened = false }
     else Column(Modifier.fillMaxSize()) {
         Text("Меню", style = MaterialTheme.typography.headlineLarge)
+        OutlinedButton(onClick = { trashOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Корзина") }
         OutlinedButton(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки оформления") }
         settings.order.filter { it in settings.hidden }.forEach { index ->
             OutlinedButton(onClick = { navigate(index) }, modifier = Modifier.fillMaxWidth()) { Text(AppearanceSettings.names[index]) }

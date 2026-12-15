@@ -18,14 +18,21 @@ import java.util.UUID
 data class NoteFolder(@PrimaryKey val id: String, val title: String)
 
 @Entity(tableName = "notes", foreignKeys = [ForeignKey(entity = NoteFolder::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("folderId")])
-data class Note(@PrimaryKey val id: String, val folderId: String?, val title: String, val body: String, val updatedAt: Long)
+data class Note(@PrimaryKey val id: String, val folderId: String?, val title: String, val body: String, val updatedAt: Long, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Dao
 interface NoteDao {
     @Query("SELECT * FROM note_folders ORDER BY title")
     fun folders(): Flow<List<NoteFolder>>
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt = 0 ORDER BY updatedAt DESC")
     fun notes(): Flow<List<Note>>
+    @Query("SELECT * FROM notes WHERE deletedAt > 0 ORDER BY deletedAt DESC") fun trashed(): Flow<List<Note>>
+    @Query("UPDATE notes SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trash(id: String, now: Long)
+    @Query("UPDATE notes SET deletedAt = 0 WHERE id = :id AND deletedAt > :cutoff") suspend fun restore(id: String, cutoff: Long)
+    @Query("UPDATE notes SET deletedAt = 0 WHERE deletedAt > :cutoff") suspend fun restoreAll(cutoff: Long)
+    @Query("DELETE FROM notes WHERE deletedAt > 0 AND deletedAt <= :cutoff") suspend fun purgeExpired(cutoff: Long)
+    @Query("DELETE FROM notes WHERE id = :id AND deletedAt > 0") suspend fun purge(id: String)
+    @Query("DELETE FROM notes WHERE deletedAt > 0") suspend fun purgeAll()
     @Insert suspend fun addFolder(folder: NoteFolder)
     @Upsert suspend fun save(note: Note)
 }
@@ -63,6 +70,8 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
             scope.launch { try { dao.addFolder(folder); filter = folder.id; folderName = ""; creatingFolder = false; error = false } catch (e: Exception) { error = true } finally { saving = false } }
         }) { Text("Создать") } },
         dismissButton = { TextButton(onClick = { creatingFolder = false }) { Text("Отмена") } })
+    var deleteTarget by remember { mutableStateOf<Note?>(null) }
+    deleteTarget?.let { note -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Переместить в корзину?") }, text = { Text(note.title) }, confirmButton = { TextButton(onClick = { scope.launch { try { dao.trash(note.id, System.currentTimeMillis()); deleteTarget = null } catch (e: Exception) { error = true } } }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
     val listing: @Composable () -> Unit = {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Заметки", style = MaterialTheme.typography.headlineLarge) }
@@ -82,6 +91,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
                         Text(note.body, maxLines = 2)
                     }
                 }
+                TextButton(enabled = !editing, onClick = { deleteTarget = note }) { Text("В корзину") }
             }
         }
     }
