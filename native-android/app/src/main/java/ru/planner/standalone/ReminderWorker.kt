@@ -22,7 +22,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val now = LocalTime.now()
         val db = PlannerDb.get(context)
         return try {
-            db.trash().purge(null, null, TrashRetention.cutoff(System.currentTimeMillis()))
+            MediaCleanup.purge(context, null, null, TrashRetention.cutoff(System.currentTimeMillis()))
             db.tasks().catchUp(today.toString())
             if (context.getSharedPreferences("plan_settings", Context.MODE_PRIVATE).getBoolean("auto_move_overdue", false)) db.tasks().moveOverdue(today.toString())
             val settings = context.getSharedPreferences("reminder_settings", Context.MODE_PRIVATE)

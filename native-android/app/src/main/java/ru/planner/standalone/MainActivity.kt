@@ -128,6 +128,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(request) { if (request == "task" && editingId == null) { editingId = ""; consumeAdd() } }
     var priorityFilter by rememberSaveable { mutableIntStateOf(-1) }
+    var taskQuery by rememberSaveable { mutableStateOf("") }
     var showDone by rememberSaveable { mutableStateOf(false) }
     val flow = remember(day) { dao.observe(day) }
     val tasks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -227,6 +228,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
             TextButton(onClick = { reminderSettings = true }) { Text("Время напоминаний") }
             if (reminderSettings) ReminderSettings { reminderSettings = false }
             Button(onClick = { editingId = "" }) { Text("Добавить задачу") }
+            OutlinedTextField(taskQuery, { taskQuery = it }, label = { Text("Поиск задач за день") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Приоритет:", Modifier.padding(top = 12.dp))
                 var expanded by remember { mutableStateOf(false) }
@@ -247,7 +249,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
                 if (calendarOpen) calendar()
             }
             item(key = "header") { header() }
-            items(tasks.filter { !it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
+            items(tasks.filter { !it.completed && SearchText.matches(taskQuery, it.title, it.description) && (priorityFilter == -1 || it.priority == priorityFilter) }.sortedWith(compareByDescending<Task> { it.priority }.thenBy { it.time.ifBlank { "99:99" } }.thenBy { it.title }), key = { it.id }) { task ->
                 TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
             }
             if (day == today && overdue.isNotEmpty()) {
@@ -257,7 +259,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
                 }
             }
             item { TextButton(onClick = { showDone = !showDone }) { Text("Выполненные (${tasks.count { it.completed }})") } }
-            if (showDone) items(tasks.filter { it.completed && (priorityFilter == -1 || it.priority == priorityFilter) }, key = { it.id }) { task ->
+            if (showDone) items(tasks.filter { it.completed && SearchText.matches(taskQuery, it.title, it.description) && (priorityFilter == -1 || it.priority == priorityFilter) }, key = { it.id }) { task ->
                 TaskRow(task, { scope.launch { dao.complete(task.id, it); ReminderWorker.refresh(context) } }, { editingId = task.id })
             }
         }

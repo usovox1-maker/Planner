@@ -2,6 +2,7 @@ package ru.planner.standalone
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,8 +73,10 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         dismissButton = { TextButton(onClick = { creatingFolder = false }) { Text("Отмена") } })
     var deleteTarget by remember { mutableStateOf<Note?>(null) }
     deleteTarget?.let { note -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Переместить в корзину?") }, text = { Text(note.title) }, confirmButton = { TextButton(onClick = { scope.launch { try { dao.trash(note.id, System.currentTimeMillis()); deleteTarget = null } catch (e: Exception) { error = true } } }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
+    val listingScroll = rememberLazyListState()
+    val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Заметки", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск заметок") }, modifier = Modifier.fillMaxWidth()) }
             item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новая заметка") } }
@@ -97,7 +100,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         }
     }
     val editor: @Composable () -> Unit = {
-        if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editing) LazyColumn(state = editorScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Редактор заметки", style = MaterialTheme.typography.titleLarge) }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(body, { body = it }, trailingIcon = { VoiceInput { spoken -> body = if (body.isBlank()) spoken else body + " " + spoken } }, label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }

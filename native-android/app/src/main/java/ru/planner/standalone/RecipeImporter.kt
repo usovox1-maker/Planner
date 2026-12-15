@@ -69,9 +69,13 @@ object RecipeImporter {
         val data = scripts.findAll(html).mapNotNull { match ->
             runCatching { findRecipe(org.json.JSONTokener(match.groupValues[1].trim()).nextValue()) }.getOrNull()
         }.firstOrNull() ?: error("Recipe metadata unavailable")
+        val title = data.optString("name").trim()
+        val ingredients = strings(data.opt("recipeIngredient")).filter { it.isNotBlank() }
+        val steps = strings(data.opt("recipeInstructions")).filter { it.isNotBlank() }
+        require(title.isNotBlank() && ingredients.isNotEmpty() && steps.isNotEmpty())
         val picture = image(data.opt("image"))
-        return ImportedRecipe(data.optString("name"), strings(data.opt("recipeIngredient")).joinToString("\n"),
-            strings(data.opt("recipeInstructions")).joinToString("\n\n"), strings(data.opt("recipeYield")).joinToString(", "),
+        return ImportedRecipe(title, ingredients.joinToString("\n"),
+            steps.joinToString("\n\n"), strings(data.opt("recipeYield")).joinToString(", "),
             data.optString("totalTime").ifBlank { data.optString("cookTime") },
             if (picture.isBlank()) "" else URL(URL(source), picture).toString(), source)
     }

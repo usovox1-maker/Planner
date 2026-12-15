@@ -21,19 +21,12 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
         "purchase_history", "note_folders", "notes", "recipe_groups", "recipes", "movies", "birthdays")
     private val mediaColumns = mapOf("recipes" to ("photo" to "recipe_photos"), "movies" to ("poster" to "movie_posters"))
     private fun mediaName(name: String): Boolean = name.matches(Regex("[a-zA-Z0-9_-]{1,100}"))
-    private fun encodeMedia(dir: String, name: String): String {
-        require(mediaName(name))
-        val file = File(File(context.filesDir, dir), name)
-        require(file.isFile && file.length() <= BackupCrypto.MAX_PLAIN)
-        return Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-    }
     suspend fun export(uri: Uri, password: CharArray, privateAuthorized: Boolean) {
         val root = JSONObject().put("schema", 16)
         val data = JSONObject()
-        val media = JSONObject()
+        val photos = linkedSetOf<MediaCleanup.Photo>()
         room.withTransaction {
             val sql = room.openHelper.writableDatabase
-            var totalMedia = 0
             for (table in tables) {
                 val rows = JSONArray()
                 sql.query("SELECT * FROM $table").use { cursor ->
@@ -50,26 +43,11 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                             row.put(name, value)
                         }
                         mediaColumns[table]?.let { (column, dir) ->
-                            val name = row.getString(column)
-                            if (name.isNotEmpty() && !media.has("$dir/$name")) {
-                                val encoded = encodeMedia(dir, name)
-                                totalMedia += encoded.length
-                                require(totalMedia <= BackupCrypto.MAX_PLAIN)
-                                media.put("$dir/$name", encoded)
-                            }
+                            row.getString(column).takeIf { it.isNotBlank() }?.let { photos.add(MediaCleanup.Photo(dir, it)) }
                         }
                         if (table == "recipes") {
-                            val photos = JSONObject(row.getString("stepPhotos"))
-                            for (step in photos.keys()) {
-                                val name = photos.getString(step)
-                                val key = "recipe_photos/$name"
-                                if (!media.has(key)) {
-                                    val encoded = encodeMedia("recipe_photos", name)
-                                    totalMedia += encoded.length
-                                    require(totalMedia <= BackupCrypto.MAX_PLAIN)
-                                    media.put(key, encoded)
-                                }
-                            }
+                            val steps = JSONObject(row.getString("stepPhotos"))
+                            for (step in steps.keys()) photos.add(MediaCleanup.Photo("recipe_photos", steps.getString(step)))
                         }
                         rows.put(row)
                     }
@@ -83,10 +61,92 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                 put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt))
             } })
         }
-        root.put("data", data).put("media", media)
-        val plain = root.toString().toByteArray(Charsets.UTF_8)
-        val encrypted = try { BackupCrypto.encrypt(plain, password) } finally { plain.fill(0) }
-        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(encrypted) }
+        root.put("data", data)
+        val metadata = root.toString().toByteArray(Charsets.UTF_8)
+        try {
+            require(metadata.size <= BackupCrypto.MAX_PLAIN)
+            var total = 0L
+            requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { target ->
+                java.util.zip.ZipOutputStream(BackupArchive.output(target, password)).use { archive ->
+                    archive.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+                    archive.write(metadata)
+                    archive.closeEntry()
+                    for ((folder, name) in photos) {
+                        require(mediaName(name))
+                        val file = File(File(context.filesDir, folder), name)
+                        require(file.isFile && file.length() <= BackupArchive.MAX_MEDIA_FILE)
+                        total += file.length()
+                        require(total <= BackupArchive.MAX_MEDIA_TOTAL)
+                        archive.putNextEntry(java.util.zip.ZipEntry("$folder/$name"))
+                        file.inputStream().use { it.copyTo(archive) }
+                        archive.closeEntry()
+                    }
+                }
+            }
+        } finally { metadata.fill(0) }
+    }
+
+    private data class Snapshot(val root: JSONObject, val staging: File?, val photos: Map<String, File>)
+    private fun snapshot(uri: Uri, password: CharArray): Snapshot {
+        val source = requireNotNull(context.contentResolver.openInputStream(uri)).buffered()
+        source.use { input ->
+            input.mark(8)
+            val signature = ByteArray(8)
+            val read = java.io.DataInputStream(input).run { readFully(signature); signature }
+            input.reset()
+            if (!read.contentEquals(BackupArchive.magic)) {
+                val encrypted = readBounded(uri)
+                val plain = BackupCrypto.decrypt(encrypted, password)
+                return try { Snapshot(JSONObject(plain.toString(Charsets.UTF_8)), null, emptyMap()) } finally { plain.fill(0) }
+            }
+            val staging = File(context.cacheDir, "planner-restore-" + UUID.randomUUID()).apply { check(mkdirs()) }
+            try {
+                val photos = mutableMapOf<String, File>()
+                var manifest: JSONObject? = null
+                var total = 0L
+                BackupArchive.input(input, password).use { decrypted ->
+                    java.util.zip.ZipInputStream(decrypted).use { archive ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val entry = archive.nextEntry ?: break
+                            val name = entry.name
+                            require(!entry.isDirectory)
+                            if (name == "manifest.json") {
+                                require(manifest == null)
+                                val output = ByteArrayOutputStream()
+                                while (true) {
+                                    val n = archive.read(buffer)
+                                    if (n < 0) break
+                                    require(output.size() + n <= BackupCrypto.MAX_PLAIN)
+                                    output.write(buffer, 0, n)
+                                }
+                                val bytes = output.toByteArray()
+                                manifest = try { JSONObject(bytes.toString(Charsets.UTF_8)) } finally { bytes.fill(0) }
+                            } else {
+                                val parts = name.split('/')
+                                require(parts.size == 2 && parts[0] in listOf("movie_posters", "recipe_photos") && mediaName(parts[1]) && name !in photos)
+                                val file = File(staging, UUID.randomUUID().toString())
+                                var size = 0L
+                                file.outputStream().use { out ->
+                                    while (true) {
+                                        val n = archive.read(buffer)
+                                        if (n < 0) break
+                                        size += n; total += n
+                                        require(size <= BackupArchive.MAX_MEDIA_FILE && total <= BackupArchive.MAX_MEDIA_TOTAL)
+                                        out.write(buffer, 0, n)
+                                    }
+                                }
+                                photos[name] = file
+                            }
+                            archive.closeEntry()
+                        }
+                        // ZIP reader may stop at the central directory. Authenticate the final record and EOF.
+                        while (decrypted.read(buffer) != -1) { }
+                    }
+                }
+                return Snapshot(requireNotNull(manifest), staging, photos)
+            } catch (e: Exception) { staging.deleteRecursively(); throw e }
+        }
     }
 
     private fun readBounded(uri: Uri): ByteArray {
@@ -108,13 +168,16 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
         }
 
     suspend fun restore(uri: Uri, password: CharArray, merge: Boolean, privateAuthorized: Boolean) {
-        val encrypted = readBounded(uri)
-        val plain = BackupCrypto.decrypt(encrypted, password)
-        val root = try { JSONObject(plain.toString(Charsets.UTF_8)) } finally { plain.fill(0) }
+        val snapshot = snapshot(uri, password)
+        try { restoreSnapshot(snapshot, merge, privateAuthorized) }
+        finally { snapshot.staging?.deleteRecursively() }
+    }
+    private suspend fun restoreSnapshot(snapshot: Snapshot, merge: Boolean, privateAuthorized: Boolean) {
+        val root = snapshot.root
         require(root.getInt("schema") in 15..16)
         val objects = root.getJSONObject("data")
         require(objects.keys().asSequence().toSet() == tables.toSet())
-        val media = root.getJSONObject("media")
+        val legacyMedia = root.optJSONObject("media")
         val cycle = root.getJSONArray("cycle")
         val privateEntries = (0 until cycle.length()).map {
             val row = cycle.getJSONObject(it)
@@ -130,9 +193,11 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
         val newFiles = mutableListOf<File>()
         val mapped = mutableMapOf<String, String>()
         var committed = false
+        var removed = emptySet<MediaCleanup.Photo>()
         try {
             room.withTransaction {
                 val sql = room.openHelper.writableDatabase
+                val before = MediaCleanup.references(sql)
                 if (!merge) for (table in tables.asReversed()) sql.delete(table, null, null)
                 for (table in tables) {
                     val schema = columns(sql, table)
@@ -157,8 +222,12 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                             return mapped.getOrPut(key) {
                                 val target = File(File(context.filesDir, dir).apply { mkdirs() }, UUID.randomUUID().toString())
                                 newFiles.add(target)
-                                val bytes = Base64.decode(media.getString(key), Base64.NO_WRAP)
-                                target.outputStream().use { stream -> stream.write(bytes); stream.fd.sync() }
+                                target.outputStream().use { stream ->
+                                    val staged = snapshot.photos[key]
+                                    if (staged != null) staged.inputStream().use { it.copyTo(stream) }
+                                    else stream.write(Base64.decode(requireNotNull(legacyMedia).getString(key), Base64.NO_WRAP))
+                                    stream.fd.sync()
+                                }
                                 target.name
                             }
                         }
@@ -176,8 +245,11 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                     }
                 }
                 if (configured) CycleVault(context).restoreBackup(privateEntries, merge)
+                val written = newFiles.map { MediaCleanup.Photo(it.parentFile?.name.orEmpty(), it.name) }.toSet()
+                removed = (before + written) - MediaCleanup.references(sql)
             }
             committed = true
+            MediaCleanup.remove(context, removed)
             if (configured) CycleVault(context).removeLegacyAfterCommit()
         } finally {
             if (!committed) newFiles.forEach { it.delete() }

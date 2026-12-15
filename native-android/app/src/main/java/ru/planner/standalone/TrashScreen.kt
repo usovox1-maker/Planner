@@ -16,7 +16,7 @@ object TrashRetention {
     fun remaining(deleted: Long, now: Long) = ((deleted + PERIOD - now).coerceAtLeast(0) + DAY - 1) / DAY
 }
 @Composable
-fun TrashScreen(dao: TrashDao, back: () -> Unit) {
+fun TrashScreen(dao: TrashDao, back: () -> Unit, openPrivate: () -> Unit) {
     BackHandler(onBack = back)
     val entries by remember(dao) { dao.entries() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
@@ -25,11 +25,12 @@ fun TrashScreen(dao: TrashDao, back: () -> Unit) {
     var clearAll by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(dao) { while (true) { now = System.currentTimeMillis(); try { dao.purge(null, null, TrashRetention.cutoff(now)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = true }; kotlinx.coroutines.delay(60000) } }
+    LaunchedEffect(dao) { while (true) { now = System.currentTimeMillis(); try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MediaCleanup.purge(context, null, null, TrashRetention.cutoff(now)) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = true }; kotlinx.coroutines.delay(60000) } }
     val visible = entries.filter { it.deletedAt > TrashRetention.cutoff(now) }
     fun perform(action: suspend () -> Unit) { scope.launch { try { action(); ReminderWorker.refresh(context); error = false } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = true } } }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onClick = back) { Text("Назад") }; Text("Корзина", style = MaterialTheme.typography.headlineLarge); Text("Записи хранятся 30 дней") }
+        item { TextButton(onClick = openPrivate) { Text("Защищённая корзина · Цикл") } }
         item { Row { TextButton(enabled = visible.isNotEmpty(), onClick = { perform { dao.restore(null, null, TrashRetention.cutoff(System.currentTimeMillis())) } }) { Text("Восстановить всё") }; TextButton(enabled = visible.isNotEmpty(), onClick = { clearAll = true }) { Text("Очистить") } } }
         if (error) item { Text("Не удалось выполнить операцию", color = MaterialTheme.colorScheme.error) }
         if (visible.isEmpty()) item { Text("Корзина пуста") }
@@ -42,7 +43,7 @@ fun TrashScreen(dao: TrashDao, back: () -> Unit) {
             } }
         }
     }
-    if (clearAll || confirm != null) AlertDialog(onDismissRequest = { confirm = null; clearAll = false }, title = { Text("Удалить навсегда?") }, text = { Text("Восстановить записи будет невозможно. При удалении списка покупок удаляются и его продукты.") }, confirmButton = { TextButton(onClick = { val target = confirm; perform { dao.purge(target?.kind, target?.id, Long.MAX_VALUE); confirm = null; clearAll = false } }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { confirm = null; clearAll = false }) { Text("Отмена") } })
+    if (clearAll || confirm != null) AlertDialog(onDismissRequest = { confirm = null; clearAll = false }, title = { Text("Удалить навсегда?") }, text = { Text("Восстановить записи будет невозможно. При удалении списка покупок удаляются и его продукты.") }, confirmButton = { TextButton(onClick = { val target = confirm; perform { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MediaCleanup.purge(context, target?.kind, target?.id, Long.MAX_VALUE) }; confirm = null; clearAll = false } }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { confirm = null; clearAll = false }) { Text("Отмена") } })
 }
 
 private fun trashSection(kind: String) = when (kind) {

@@ -50,7 +50,7 @@ fun BackupScreen(back: () -> Unit) {
         password = ""; confirmation = ""; pin = ""; busy = true; message = ""
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                     val authorized = security.configured && security.verify(candidate)
                     if (security.configured && !authorized) throw SecurityException()
                     if (export) backup.export(uri, secret, authorized) else backup.restore(uri, secret, combine, authorized)
@@ -69,7 +69,7 @@ fun BackupScreen(back: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(enabled = !busy, onClick = back) { Text("Назад") }
         Text("Резервная копия", style = MaterialTheme.typography.headlineLarge)
-        Text("Копия записей и фотографий защищена отдельным паролем. Без пароля восстановление невозможно.")
+        Text("Копия записей и фотографий защищена отдельным паролем. Без пароля восстановление невозможно. Поддерживаются до 1 ГБ медиа в одной копии (до 20 МБ на фото).")
         OutlinedTextField(password, { password = it.take(256) }, enabled = !busy, label = { Text("Пароль копии (от 8 символов)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         if (security.configured) OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("PIN раздела «Цикл»") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(confirmation, { confirmation = it.take(256) }, enabled = !busy, label = { Text("Повторите пароль для экспорта") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())

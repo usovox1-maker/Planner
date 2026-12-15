@@ -14,6 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -99,7 +101,7 @@ internal class CycleVault(context: Context) {
 }
 
 @Composable
-fun CycleRecords(modifier: Modifier = Modifier) {
+fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = false) {
     val context = LocalContext.current
     val vault = remember { CycleVault(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -109,7 +111,7 @@ fun CycleRecords(modifier: Modifier = Modifier) {
     var bleeding by remember { mutableStateOf("Нет") }
     var symptoms by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var trashOpen by remember { mutableStateOf(false) }
+    var trashOpen by remember { mutableStateOf(trashInitiallyOpen) }
     var trashEntries by remember { mutableStateOf(emptyList<CycleEntry>()) }
     var confirmPurge by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
@@ -214,9 +216,11 @@ fun CycleRecords(modifier: Modifier = Modifier) {
         if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f)) { calendar() }
             editor(Modifier.weight(1f))
-        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { calendar() }
-            item { editor(Modifier.height(520.dp)) }
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var expanded by remember { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Свернуть календарь" else "Показать календарь") }
+            if (expanded) Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { calendar() }
+            editor(Modifier.weight(1f))
         }
     }
 }

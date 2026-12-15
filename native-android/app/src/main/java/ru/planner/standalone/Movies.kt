@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -112,8 +113,10 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
             }
         }) { Text("Импортировать") } },
         dismissButton = { TextButton(enabled = !busy, onClick = { importing = false; error = "" }) { Text("Отмена") } })
+    val listingScroll = rememberLazyListState()
+    val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Фильмы", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
             item { Button(enabled = !editing, onClick = { open(null) }) { Text("Добавить фильм") }; TextButton(enabled = !editing && !busy, onClick = { url = ""; error = ""; importing = true }) { Text("Импорт по ссылке") } }
@@ -135,7 +138,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         }
     }
     val editor: @Composable () -> Unit = {
-        if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editing) LazyColumn(state = editorScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Карточка фильма", style = MaterialTheme.typography.titleLarge); MoviePoster(poster) }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }) }

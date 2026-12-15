@@ -111,6 +111,7 @@ interface ShoppingDao {
 fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}) {
     val lists by remember(dao) { dao.lists() }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable { mutableStateOf("") }
+    var productQuery by rememberSaveable { mutableStateOf("") }
     var listTitle by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     var quantity by rememberSaveable { mutableStateOf("") }
@@ -223,6 +224,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             item {
                 Text(lists.first { it.id == selected }.title, style = MaterialTheme.typography.titleLarge)
                 Row { Text("В магазине", Modifier.weight(1f)); Switch(storeMode, { storeMode = it }) }
+                OutlinedTextField(productQuery, { productQuery = it }, label = { Text("Поиск продуктов") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Куплено: ${products.count { it.bought }} из ${products.size}")
                 LinearProgressIndicator(progress = { if (products.isEmpty()) 0f else products.count { it.bought }.toFloat() / products.size }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(title, { title = it }, label = { Text("Продукт") }, modifier = Modifier.fillMaxWidth())
@@ -263,7 +265,8 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                     }
                 }
             }
-            val active = products.filterNot { it.bought }
+            val filteredProducts = products.filter { SearchText.matches(productQuery, it.title, it.category) }
+            val active = filteredProducts.filterNot { it.bought }
             val groupedItems = if (grouped) active.groupBy { it.category }.entries.sortedBy { orderedGroups.indexOf(it.key).let { i -> if (i < 0) Int.MAX_VALUE else i } }.map { it.key to it.value } else listOf("" to active)
             groupedItems.forEach { (group, entries) ->
                 if (grouped) item { TextButton(onClick = { collapsed = ArrayList(if (group in collapsed) collapsed.filterNot { it == group } else collapsed + group) }) { Text((if (group in collapsed) "▸ " else "▾ ") + group) } }
@@ -278,7 +281,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 }
             }
             item { Text("Купленные", style = MaterialTheme.typography.titleMedium) }
-            items(products.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, false); error = false } catch (e: Exception) { error = true } } }; if (!storeMode) TrashButton(product.title) { trash, now -> trash.trashShoppingItem(product.id, now) } }
+            items(filteredProducts.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, false); error = false } catch (e: Exception) { error = true } } }; if (!storeMode) TrashButton(product.title) { trash, now -> trash.trashShoppingItem(product.id, now) } }
         }
         if (error) item { Text("Не удалось сохранить изменение", color = MaterialTheme.colorScheme.error) }
     }

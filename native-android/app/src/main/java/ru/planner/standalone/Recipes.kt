@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -184,8 +185,10 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             scope.launch { try { dao.addGroup(group); filter = group.id; newGroup = false; groupName = "" } catch (e: Exception) { error = "Не удалось создать группу" } finally { busy = false } }
         }) { Text("Создать") } },
         dismissButton = { TextButton(onClick = { newGroup = false }) { Text("Отмена") } })
+    val listingScroll = rememberLazyListState()
+    val editorScroll = rememberLazyListState()
     val listing: @Composable () -> Unit = {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(state = listingScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепты", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
             item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новый рецепт") }; TextButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }) { Text("Импорт по ссылке") }; TextButton(onClick = { newGroup = true }) { Text("Новая группа") } }
@@ -201,7 +204,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         }
     }
     val editor: @Composable () -> Unit = {
-        if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editing) LazyColumn(state = editorScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепт", style = MaterialTheme.typography.titleLarge); if (sharedUrl.isNotBlank()) Text("Получена ссылка. Сохрани текущий рецепт, чтобы открыть импорт.") }
             item {
                 var bitmap by remember(photo) { mutableStateOf<android.graphics.Bitmap?>(null) }

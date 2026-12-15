@@ -31,11 +31,13 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     LaunchedEffect(request) { if (request == "birthday") { settingsOpen = false; opened = false; birthdayOpen = true } }
     var trashOpen by remember { mutableStateOf(false) }
     var backupOpen by remember { mutableStateOf(false) }
+    var privateTrashOpen by remember { mutableStateOf(false) }
     if (backupOpen) BackupScreen { backupOpen = false }
-    else if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash()) { trashOpen = false }
+    else if (privateTrashOpen) CycleGate({ privateTrashOpen = false }, true)
+    else if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash(), { trashOpen = false }, { privateTrashOpen = true })
     else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
-    else if (opened) CycleGate { opened = false }
+    else if (opened) CycleGate({ opened = false })
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Меню", style = MaterialTheme.typography.headlineLarge)
         OutlinedButton(onClick = { backupOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Резервная копия") }
@@ -50,7 +52,7 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     }
 }
 @Composable
-private fun CycleGate(back: () -> Unit) {
+private fun CycleGate(back: () -> Unit, trashInitiallyOpen: Boolean = false) {
     val context = LocalContext.current
     val security = remember { CycleSecurity(context.applicationContext) }
     val owner = LocalLifecycleOwner.current
@@ -111,7 +113,7 @@ private fun CycleGate(back: () -> Unit) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Цикл", style = MaterialTheme.typography.headlineLarge)
         if (unlocked) {
-            CycleRecords(Modifier.weight(1f))
+            CycleRecords(Modifier.weight(1f), trashInitiallyOpen)
             if (pinVerified) Row {
                 Text("Биометрический вход", Modifier.weight(1f))
                 Switch(checked = biometricEnabled, enabled = !busy && (available || biometricEnabled), onCheckedChange = {
