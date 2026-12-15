@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -42,7 +45,12 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) receive(intent) else { sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty(); widgetRequest = savedInstanceState.getString("widgetRequest").orEmpty() }
         ReminderWorker.schedule(this)
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl, { sharedUrl = "" }, widgetRequest) { widgetRequest = "" } }
+        lifecycleScope.launch {
+            try { withContext(Dispatchers.IO) { BackupPreferences.applyPending(this@MainActivity, db) } }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { android.widget.Toast.makeText(this@MainActivity, "Не удалось применить настройки копии", android.widget.Toast.LENGTH_LONG).show() }
+            setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl, { sharedUrl = "" }, widgetRequest) { widgetRequest = "" } }
+        }
     }
     override fun onResume() {
         super.onResume()

@@ -15,14 +15,15 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Logical snapshot: no WAL, machine-specific keys, PIN hashes or unencrypted temporary backups. */
+/** Logical snapshot: no WAL, machine-specific keys, PIN hashes or unencrypted manifest files. */
 internal class PlannerBackup(private val context: Context, private val room: PlannerDb = PlannerDb.get(context)) {
     private val tables = listOf("task_series", "tasks", "shopping_lists", "shopping_items", "product_categories",
         "purchase_history", "note_folders", "notes", "recipe_groups", "recipes", "movies", "birthdays")
     private val mediaColumns = mapOf("recipes" to ("photo" to "recipe_photos"), "movies" to ("poster" to "movie_posters"))
     private fun mediaName(name: String): Boolean = name.matches(Regex("[a-zA-Z0-9_-]{1,100}"))
     suspend fun export(uri: Uri, password: CharArray, privateAuthorized: Boolean) {
-        val root = JSONObject().put("schema", 16)
+        BackupPreferences.applyPending(context, room)
+        val root = JSONObject().put("schema", 17)
         val data = JSONObject()
         val photos = linkedSetOf<MediaCleanup.Photo>()
         room.withTransaction {
@@ -61,7 +62,7 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                 put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt))
             } })
         }
-        root.put("data", data)
+        root.put("data", data).put("preferences", BackupPreferences.snapshot(context))
         val metadata = root.toString().toByteArray(Charsets.UTF_8)
         try {
             require(metadata.size <= BackupCrypto.MAX_PLAIN)
@@ -174,7 +175,9 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
     }
     private suspend fun restoreSnapshot(snapshot: Snapshot, merge: Boolean, privateAuthorized: Boolean) {
         val root = snapshot.root
-        require(root.getInt("schema") in 15..16)
+        require(root.getInt("schema") in 15..17)
+        val preferences = root.optJSONObject("preferences")
+        if (preferences != null) BackupPreferences.validate(preferences)
         val objects = root.getJSONObject("data")
         require(objects.keys().asSequence().toSet() == tables.toSet())
         val legacyMedia = root.optJSONObject("media")
@@ -245,15 +248,20 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                     }
                 }
                 if (configured) CycleVault(context).restoreBackup(privateEntries, merge)
+                if (!merge && preferences != null) BackupPreferences.schedule(sql, preferences)
                 val written = newFiles.map { MediaCleanup.Photo(it.parentFile?.name.orEmpty(), it.name) }.toSet()
                 removed = (before + written) - MediaCleanup.references(sql)
             }
             committed = true
             MediaCleanup.remove(context, removed)
             if (configured) CycleVault(context).removeLegacyAfterCommit()
+            if (!merge && preferences != null) {
+                try { BackupPreferences.applyPending(context, room) } catch (e: Exception) { throw BackupPreferencesPending() }
+            }
         } finally {
             if (!committed) newFiles.forEach { it.delete() }
         }
     }
 }
 internal class BackupNeedsPin : IllegalStateException()
+internal class BackupPreferencesPending : IllegalStateException()

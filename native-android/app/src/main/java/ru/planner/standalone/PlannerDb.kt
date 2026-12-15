@@ -67,7 +67,10 @@ interface TaskDao {
 @Entity(tableName = "private_cycle_data")
 data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
 
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class], version = 16, exportSchema = false)
+@Entity(tableName = "pending_restore_preferences")
+data class PendingRestorePreferences(@PrimaryKey val id: Int, val json: String)
+
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 17, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
@@ -151,6 +154,10 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(15, 16) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE recipes ADD COLUMN stepPhotos TEXT NOT NULL DEFAULT '{}'")
+                }
+            }, object : androidx.room.migration.Migration(16, 17) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS pending_restore_preferences (id INTEGER NOT NULL PRIMARY KEY, json TEXT NOT NULL)")
                 }
             }).build().also { instance = it }
         }

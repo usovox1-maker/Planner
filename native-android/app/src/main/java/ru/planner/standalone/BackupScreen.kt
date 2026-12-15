@@ -55,9 +55,16 @@ fun BackupScreen(back: () -> Unit) {
                     if (security.configured && !authorized) throw SecurityException()
                     if (export) backup.export(uri, secret, authorized) else backup.restore(uri, secret, combine, authorized)
                 }
-                if (!export) ReminderWorker.refresh(context)
+                if (!export) {
+                    ReminderWorker.refresh(context)
+                    if (!combine) {
+                        android.widget.Toast.makeText(context, "Данные восстановлены", android.widget.Toast.LENGTH_LONG).show()
+                        activity?.recreate()
+                    }
+                }
                 message = if (export) "Защищённая копия сохранена" else "Данные восстановлены"
             } catch (e: CancellationException) { throw e }
+            catch (e: BackupPreferencesPending) { ReminderWorker.refresh(context); message = "Записи восстановлены. Настройки будут применены при следующем запуске." }
             catch (e: BackupNeedsPin) { message = "Копия содержит записи цикла. Сначала настройте PIN в разделе «Цикл», затем повторите восстановление." }
             catch (e: SecurityException) { message = "Не удалось подтвердить PIN или открыть файл" }
             catch (e: Exception) { message = if (export) "Не удалось создать копию. Проверьте доступ к файлу, медиа и размер данных." else "Не удалось восстановить копию. Проверьте пароль, целостность файла и версию." }

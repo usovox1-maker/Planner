@@ -34,7 +34,7 @@ jobs:
           NATIVE_KEYSTORE_B64: ${{ secrets.NATIVE_KEYSTORE_B64 }}
           NATIVE_KEYSTORE_PASSWORD: ${{ secrets.NATIVE_KEYSTORE_PASSWORD }}
           NATIVE_KEY_ALIAS: ${{ secrets.NATIVE_KEY_ALIAS }}
-          NATIVE_CERT_SHA256: ${{ secrets.NATIVE_CERT_SHA256 }}
+          NATIVE_CERT_SHA256: 99a44a29a41487715c2f3a18ad1f415bc5867c14cdb7a6bc41483725f16727ee
         run: |
           set -euo pipefail
           test -n "$NATIVE_KEYSTORE_B64" && test -n "$NATIVE_KEYSTORE_PASSWORD" && test -n "$NATIVE_KEY_ALIAS" && test -n "$NATIVE_CERT_SHA256"
