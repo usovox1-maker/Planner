@@ -151,7 +151,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 scope.launch {
                     try {
                         val result = withContext(Dispatchers.IO) { RecipeImporter.fetch(url) }
-                        val localPhoto = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.image) }.getOrDefault("") }
+                        val localPhoto = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.image, referer = result.source) }.getOrDefault("") }
                         open(null)
                         title = result.title; ingredients = Ingredients.formatImported(result.ingredients); steps = result.steps
                         servings = result.servings; duration = result.duration; source = result.source; photo = localPhoto

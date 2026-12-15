@@ -97,7 +97,7 @@ internal object RecipePageParser {
                 val lines = instruction.select("li, p").map { it.text() }
                 if (lines.isEmpty()) listOf(value(instruction)) else lines
             } }
-            val found = result(doc.selectFirst("h1")?.text().orEmpty().ifBlank { doc.selectFirst(".node-recipe h2")?.text().orEmpty() }.ifBlank { og(doc,"og:title") }.ifBlank { prop(e,"name") },ingredients,steps,prop(e,"recipeYield"), prop(e,"totalTime").ifBlank { prop(e,"cookTime") },picture(e).ifBlank { ogImage },source)
+            val found = result(doc.selectFirst("h1, .page-title [itemprop=name]")?.text().orEmpty().ifBlank { doc.selectFirst(".node-recipe h2")?.text().orEmpty() }.ifBlank { og(doc,"og:title") }.ifBlank { prop(e,"name") },ingredients,steps,prop(e,"recipeYield"), prop(e,"totalTime").ifBlank { prop(e,"cookTime") },picture(e).ifBlank { ogImage },source)
             if (found != null) return found
         }
         if (host == "russianfood.com" || host.endsWith(".russianfood.com")) {

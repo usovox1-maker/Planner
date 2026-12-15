@@ -12,7 +12,7 @@ import java.io.ByteArrayInputStream
 
 object RecipeImporter {
     internal data class Page(val bytes: ByteArray, val finalUrl: String, val contentType: String?)
-    internal fun load(address: String, limit: Int, image: Boolean = false): Page {
+    internal fun load(address: String, limit: Int, image: Boolean = false, referer: String = ""): Page {
         var url = URL(address)
         val original = url
         repeat(6) {
@@ -24,7 +24,7 @@ object RecipeImporter {
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36")
             connection.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.5")
             connection.setRequestProperty("Accept", if (image) "image/avif,image/webp,image/apng,image/*,*/*;q=0.8" else "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
-            if (image) connection.setRequestProperty("Referer", original.protocol + "://" + original.host + "/")
+            if (image) connection.setRequestProperty("Referer", referer.ifBlank { original.protocol + "://" + original.host + "/" })
             try {
                 val status = connection.responseCode
                 if (status in 300..399) {
@@ -59,9 +59,9 @@ object RecipeImporter {
         val page = load(url, 8 * 1024 * 1024)
         return parse(html(page), page.finalUrl)
     }
-    fun savePhoto(context: Context, address: String, folder: String = "recipe_photos"): String {
+    fun savePhoto(context: Context, address: String, folder: String = "recipe_photos", referer: String = ""): String {
         if (address.isBlank()) return ""
-        val bytes = load(address, 20 * 1024 * 1024, true).bytes
+        val bytes = load(address, 20 * 1024 * 1024, true, referer).bytes
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         require(options.outWidth > 0 && options.outHeight > 0)

@@ -2,6 +2,8 @@ package ru.planner.standalone
 import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -49,7 +51,7 @@ fun AppearanceScreen(settings: AppearanceSettings, back: () -> Unit) {
         Text("Оформление", style = MaterialTheme.typography.headlineLarge)
         Text("Тема", style = MaterialTheme.typography.titleMedium)
         listOf("system" to "Системная", "light" to "Светлая", "dark" to "Тёмная").forEach { (value, label) ->
-            Row { RadioButton(settings.theme == value, { settings.chooseTheme(value) }); Text(label, Modifier.padding(top = 12.dp)) }
+            Row(Modifier.fillMaxWidth().selectable(selected = settings.theme == value, role = Role.RadioButton, onClick = { settings.chooseTheme(value) }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(settings.theme == value, null, modifier = Modifier.padding(12.dp)); Text(label) }
         }
         HorizontalDivider()
         Text("Размер текста", style = MaterialTheme.typography.titleMedium)

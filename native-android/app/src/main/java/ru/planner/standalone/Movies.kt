@@ -141,8 +141,15 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     }
     val editor: @Composable () -> Unit = {
         if (editing) LazyColumn(state = editorScroll, contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { TextButton(enabled = !busy, onClick = { editing = false }) { Text("Назад к фильмам") } }
-            item { Text("Карточка фильма", style = MaterialTheme.typography.titleLarge); MoviePoster(poster) }
+            item {
+                EditorHeader("Карточка фильма", busy, title.isNotBlank(), { editing = false }) {
+                    val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt, poster)
+                    busy = true
+                    scope.launch { try { dao.save(movie); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить фильм" } finally { busy = false } }
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+            item { MoviePoster(poster) }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанр") }, trailingIcon = { VoiceInput { genre = it } }) }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, trailingIcon = { VoiceInput { description = it } }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
@@ -154,15 +161,6 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
             item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Личные заметки") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка") }, modifier = Modifier.fillMaxWidth()) }
             item { if (watchedAt.isNotBlank()) Text("Дата просмотра: " + watchedAt) }
-            item {
-                Button(enabled = !busy && title.isNotBlank(), onClick = {
-                    val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt, poster)
-                    busy = true
-                    scope.launch { try { dao.save(movie); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить фильм" } finally { busy = false } }
-                }) { Text("Сохранить") }
-                TextButton(enabled = !busy, onClick = { editing = false }) { Text("Отмена") }
-                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-            }
         } else Text("Выбери фильм")
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
