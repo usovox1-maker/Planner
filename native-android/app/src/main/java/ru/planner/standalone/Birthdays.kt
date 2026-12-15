@@ -17,12 +17,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Entity(tableName = "birthdays")
-data class Birthday(@PrimaryKey val id: String, val name: String, val month: Int, val day: Int, val year: Int?, val comment: String)
+data class Birthday(@PrimaryKey val id: String, val name: String, val month: Int, val day: Int, val year: Int?, val comment: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Dao
 interface BirthdayDao {
-    @Query("SELECT * FROM birthdays") suspend fun all(): List<Birthday>
-    @Query("SELECT * FROM birthdays ORDER BY month, day, name")
+    @Query("SELECT * FROM birthdays WHERE deletedAt = 0") suspend fun all(): List<Birthday>
+    @Query("SELECT * FROM birthdays WHERE deletedAt = 0 ORDER BY month, day, name")
     fun observe(): Flow<List<Birthday>>
     @Upsert suspend fun save(person: Birthday)
 }
@@ -92,6 +92,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
                         Text(next.toString() + (person.year?.let { " · исполнится " + (next.year - it) } ?: ""))
                     }
                 }
+                TrashButton(person.name) { trash, now -> trash.trashBirthday(person.id, now) }
             }
         }
     }

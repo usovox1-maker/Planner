@@ -5,20 +5,20 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tasks")
-data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0, @ColumnInfo(defaultValue = "''") val seriesId: String = "", @ColumnInfo(defaultValue = "''") val originalDay: String = "")
+data class Task(@PrimaryKey val id: String, val title: String, val day: String, val completed: Boolean = false, @ColumnInfo(defaultValue = "''") val description: String = "", @ColumnInfo(defaultValue = "''") val time: String = "", @ColumnInfo(defaultValue = "0") val priority: Int = 0, @ColumnInfo(defaultValue = "''") val seriesId: String = "", @ColumnInfo(defaultValue = "''") val originalDay: String = "", @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Dao
 interface TaskDao {
-    @Query("SELECT * FROM tasks ORDER BY day DESC") fun allTasks(): Flow<List<Task>>
-    @Query("SELECT * FROM tasks WHERE day = :day AND completed = 0") suspend fun pendingForDay(day: String): List<Task>
-    @Query("SELECT * FROM tasks WHERE day = :day ORDER BY completed, title")
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 ORDER BY day DESC") fun allTasks(): Flow<List<Task>>
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND day = :day AND completed = 0") suspend fun pendingForDay(day: String): List<Task>
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND day = :day ORDER BY completed, title")
     fun observe(day: String): Flow<List<Task>>
-    @Query("SELECT * FROM tasks WHERE day BETWEEN :start AND :end ORDER BY day")
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND day BETWEEN :start AND :end ORDER BY day")
     fun observeRange(start: String, end: String): Flow<List<Task>>
     @Query("SELECT * FROM task_series") suspend fun series(): List<TaskSeries>
     @Query("SELECT * FROM task_series WHERE id = :id") suspend fun findSeries(id: String): TaskSeries?
     @Update suspend fun updateSeries(series: TaskSeries)
-    @Query("DELETE FROM tasks WHERE seriesId = :id AND originalDay > :end AND day > :end AND completed = 0")
+    @Query("DELETE FROM tasks WHERE deletedAt = 0 AND seriesId = :id AND originalDay > :end AND day > :end AND completed = 0")
     suspend fun removeFuture(id: String, end: String)
     @Transaction suspend fun stopSeries(id: String, end: String) {
         val series = findSeries(id) ?: return
@@ -55,17 +55,18 @@ interface TaskDao {
         insertSeries(series)
         materialize(task.day, task.day)
     }
-    @Query("SELECT * FROM tasks WHERE completed = 0 AND day < :today ORDER BY day") fun overdue(today: String): Flow<List<Task>>
-    @Query("UPDATE tasks SET originalDay = CASE WHEN originalDay = '' THEN day ELSE originalDay END, day = :today WHERE completed = 0 AND day < :today AND seriesId = ''")
+    @Query("SELECT * FROM tasks WHERE deletedAt = 0 AND completed = 0 AND day < :today ORDER BY day") fun overdue(today: String): Flow<List<Task>>
+    @Query("UPDATE tasks SET originalDay = CASE WHEN originalDay = '' THEN day ELSE originalDay END, day = :today WHERE deletedAt = 0 AND completed = 0 AND day < :today AND seriesId = ''")
     suspend fun moveOverdue(today: String): Int
     @Update suspend fun update(task: Task)
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(task: Task)
-    @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
+    @Query("UPDATE tasks SET completed = :completed WHERE id = :id AND deletedAt = 0")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class], version = 13, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class], version = 14, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
+    abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
     abstract fun notes(): NoteDao
@@ -133,6 +134,12 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(12, 13) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE notes ADD COLUMN deletedAt INTEGER NOT NULL DEFAULT 0")
+                }
+            }, object : androidx.room.migration.Migration(13, 14) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    for (table in listOf("tasks", "shopping_lists", "shopping_items", "note_folders", "recipe_groups", "recipes", "movies", "birthdays")) {
+                        db.execSQL("ALTER TABLE $table ADD COLUMN deletedAt INTEGER NOT NULL DEFAULT 0")
+                    }
                 }
             }).build().also { instance = it }
         }

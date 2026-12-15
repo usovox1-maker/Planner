@@ -25,7 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class CycleEntry(val date: String, val bleeding: String, val symptoms: String, val note: String)
+internal data class CycleEntry(val date: String, val bleeding: String, val symptoms: String, val note: String, val deletedAt: Long = 0)
 
 internal class CycleVault(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "cycle_records.enc"))
@@ -39,7 +39,9 @@ internal class CycleVault(context: Context) {
                 .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
-    @Synchronized fun read(): List<CycleEntry> {
+    companion object { private val lock = Any() }
+    fun read(): List<CycleEntry> = synchronized(lock) { readAll().filter { it.deletedAt == 0L } }
+    private fun readAll(): List<CycleEntry> {
         if (!file.baseFile.exists()) return emptyList()
         val bytes = file.readFully()
         require(bytes.size >= 29 && bytes[0] == 1.toByte())
@@ -50,14 +52,32 @@ internal class CycleVault(context: Context) {
             val array = JSONArray(plain.toString(Charsets.UTF_8))
             (0 until array.length()).map { i ->
                 val item = array.getJSONObject(i)
-                CycleEntry(item.getString("date"), item.getString("bleeding"), item.getString("symptoms"), item.getString("note"))
+                CycleEntry(item.getString("date"), item.getString("bleeding"), item.getString("symptoms"), item.getString("note"), item.optLong("deletedAt", 0L))
             }
         } finally { plain.fill(0) }
     }
-    @Synchronized fun save(entry: CycleEntry) {
-        val entries = read().filterNot { it.date == entry.date } + entry
+    fun save(entry: CycleEntry) = synchronized(lock) {
+        require(readAll().none { it.date == entry.date && it.deletedAt > 0 }) { "Restore or remove trashed date first" }
+        write(readAll().filterNot { it.date == entry.date } + entry)
+    }
+    fun trashed(now: Long): List<CycleEntry> = synchronized(lock) {
+        val all = readAll()
+        val retained = all.filter { it.deletedAt == 0L || it.deletedAt > TrashRetention.cutoff(now) }
+        if (retained.size != all.size) write(retained)
+        retained.filter { it.deletedAt > 0 }
+    }
+    fun trash(date: String, now: Long) = synchronized(lock) {
+        write(readAll().map { if (it.date == date && it.deletedAt == 0L) it.copy(deletedAt = now) else it })
+    }
+    fun restore(date: String, now: Long) = synchronized(lock) {
+        write(readAll().map { if (it.date == date && it.deletedAt > 0 && it.deletedAt > TrashRetention.cutoff(now)) it.copy(deletedAt = 0) else it })
+    }
+    fun purge(date: String) = synchronized(lock) {
+        write(readAll().filterNot { it.date == date && it.deletedAt > 0 })
+    }
+    private fun write(entries: List<CycleEntry>) {
         val array = JSONArray()
-        entries.forEach { array.put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note)) }
+        entries.forEach { array.put(JSONObject().put("date", it.date).put("bleeding", it.bleeding).put("symptoms", it.symptoms).put("note", it.note).put("deletedAt", it.deletedAt)) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         require(cipher.iv.size == 12)
@@ -80,6 +100,9 @@ fun CycleRecords(modifier: Modifier = Modifier) {
     var bleeding by remember { mutableStateOf("Нет") }
     var symptoms by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var trashOpen by remember { mutableStateOf(false) }
+    var trashEntries by remember { mutableStateOf(emptyList<CycleEntry>()) }
+    var confirmPurge by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -90,8 +113,43 @@ fun CycleRecords(modifier: Modifier = Modifier) {
         bleeding = entry?.bleeding ?: "Нет"; symptoms = entry?.symptoms.orEmpty(); note = entry?.note.orEmpty()
     }
     LaunchedEffect(vault) {
-        try { entries = withContext(Dispatchers.IO) { vault.read() }; select(date, entries); ready = true }
+        try { entries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()); vault.read() }; select(date, entries); ready = true }
         catch (e: Exception) { error = "Не удалось открыть защищённые записи" }
+    }
+    if (trashOpen) {
+        LaunchedEffect(Unit) {
+            try { trashEntries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()) } }
+            catch (e: Exception) { error = "Не удалось открыть корзину" }
+        }
+        fun change(action: () -> Unit) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { action() }
+                    trashEntries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()) }
+                    entries = withContext(Dispatchers.IO) { vault.read() }
+                    select(date, entries); error = ""
+                } catch (e: Exception) { error = "Не удалось изменить запись" } finally { busy = false }
+            }
+        }
+        LazyColumn(modifier.fillMaxWidth()) {
+            item { TextButton(enabled = !busy, onClick = { trashOpen = false }) { Text("Назад") }; Text("Защищённая корзина · Цикл") }
+            if (trashEntries.isEmpty()) item { Text("Корзина пуста") }
+            items(trashEntries, key = { it.date }) { entry ->
+                Text(entry.date + " · Осталось дней: " + TrashRetention.remaining(entry.deletedAt, System.currentTimeMillis()))
+                Row {
+                    TextButton(enabled = !busy, onClick = { change { vault.restore(entry.date, System.currentTimeMillis()) } }) { Text("Восстановить") }
+                    TextButton(enabled = !busy, onClick = { confirmPurge = entry.date }) { Text("Удалить") }
+                }
+            }
+            if (error.isNotBlank()) item { Text(error, color = MaterialTheme.colorScheme.error) }
+        }
+        confirmPurge?.let { target ->
+            AlertDialog(onDismissRequest = { confirmPurge = null }, title = { Text("Удалить навсегда?") }, text = { Text(target) },
+                confirmButton = { TextButton(onClick = { confirmPurge = null; change { vault.purge(target) } }) { Text("Удалить") } },
+                dismissButton = { TextButton(onClick = { confirmPurge = null }) { Text("Отмена") } })
+        }
+        return
     }
     val calendar: @Composable () -> Unit = {
         CycleCalendar(month, date, entries, ready && !busy, { month = it }, { select(it, entries) })
@@ -124,6 +182,18 @@ fun CycleRecords(modifier: Modifier = Modifier) {
                 }
             }) { Text("Сохранить день") }
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        }
+        item {
+            TextButton(enabled = ready && !busy, onClick = { trashOpen = true }) { Text("Защищённая корзина") }
+            if (entries.any { it.date == date.toString() }) TextButton(enabled = ready && !busy, onClick = {
+                val selected = date.toString()
+                busy = true
+                scope.launch {
+                    try { entries = withContext(Dispatchers.IO) { vault.trash(selected, System.currentTimeMillis()); vault.read() }; select(date, entries); error = "" }
+                    catch (e: Exception) { error = "Не удалось переместить запись" }
+                    finally { busy = false }
+                }
+            }) { Text("В корзину") }
         }
         item { Text("История", style = MaterialTheme.typography.titleLarge) }
         items(entries.sortedByDescending { it.date }, key = { it.date }) { entry ->

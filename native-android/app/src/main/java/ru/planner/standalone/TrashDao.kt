@@ -1,0 +1,62 @@
+package ru.planner.standalone
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+data class TrashedEntry(val kind: String, val id: String, val title: String, val deletedAt: Long)
+@Dao
+interface TrashDao {
+    @Query("SELECT 'tasks' AS kind, id, title AS title, deletedAt FROM tasks WHERE deletedAt > 0 UNION ALL SELECT 'shopping_lists' AS kind, id, title AS title, deletedAt FROM shopping_lists WHERE deletedAt > 0 UNION ALL SELECT 'shopping_items' AS kind, id, title AS title, deletedAt FROM shopping_items WHERE deletedAt > 0 UNION ALL SELECT 'note_folders' AS kind, id, title AS title, deletedAt FROM note_folders WHERE deletedAt > 0 UNION ALL SELECT 'notes' AS kind, id, title AS title, deletedAt FROM notes WHERE deletedAt > 0 UNION ALL SELECT 'recipe_groups' AS kind, id, title AS title, deletedAt FROM recipe_groups WHERE deletedAt > 0 UNION ALL SELECT 'recipes' AS kind, id, title AS title, deletedAt FROM recipes WHERE deletedAt > 0 UNION ALL SELECT 'movies' AS kind, id, title AS title, deletedAt FROM movies WHERE deletedAt > 0 UNION ALL SELECT 'birthdays' AS kind, id, name AS title, deletedAt FROM birthdays WHERE deletedAt > 0 ORDER BY deletedAt DESC") fun entries(): Flow<List<TrashedEntry>>
+    @Query("UPDATE tasks SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashTask(id: String, now: Long)
+    @Query("UPDATE tasks SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreTask(id: String?, cutoff: Long)
+    @Query("UPDATE tasks SET deletedAt = -1, title = '', description = '', time = '', priority = 0 WHERE seriesId != '' AND deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun suppressTask(id: String?, cutoff: Long)
+    @Query("DELETE FROM tasks WHERE seriesId = '' AND deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeTask(id: String?, cutoff: Long)
+    @Query("UPDATE shopping_lists SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashShoppingList(id: String, now: Long)
+    @Query("UPDATE shopping_lists SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreShoppingList(id: String?, cutoff: Long)
+    @Query("DELETE FROM shopping_lists WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeShoppingList(id: String?, cutoff: Long)
+    @Query("UPDATE shopping_items SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashShoppingItem(id: String, now: Long)
+    @Query("UPDATE shopping_items SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreShoppingItem(id: String?, cutoff: Long)
+    @Query("DELETE FROM shopping_items WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeShoppingItem(id: String?, cutoff: Long)
+    @Query("UPDATE note_folders SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashNoteFolder(id: String, now: Long)
+    @Query("UPDATE note_folders SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreNoteFolder(id: String?, cutoff: Long)
+    @Query("DELETE FROM note_folders WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeNoteFolder(id: String?, cutoff: Long)
+    @Query("UPDATE notes SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashNote(id: String, now: Long)
+    @Query("UPDATE notes SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreNote(id: String?, cutoff: Long)
+    @Query("DELETE FROM notes WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeNote(id: String?, cutoff: Long)
+    @Query("UPDATE recipe_groups SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashRecipeGroup(id: String, now: Long)
+    @Query("UPDATE recipe_groups SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreRecipeGroup(id: String?, cutoff: Long)
+    @Query("DELETE FROM recipe_groups WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeRecipeGroup(id: String?, cutoff: Long)
+    @Query("UPDATE recipes SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashRecipe(id: String, now: Long)
+    @Query("UPDATE recipes SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreRecipe(id: String?, cutoff: Long)
+    @Query("DELETE FROM recipes WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeRecipe(id: String?, cutoff: Long)
+    @Query("UPDATE movies SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashMovie(id: String, now: Long)
+    @Query("UPDATE movies SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreMovie(id: String?, cutoff: Long)
+    @Query("DELETE FROM movies WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeMovie(id: String?, cutoff: Long)
+    @Query("UPDATE birthdays SET deletedAt = :now WHERE id = :id AND deletedAt = 0") suspend fun trashBirthday(id: String, now: Long)
+    @Query("UPDATE birthdays SET deletedAt = 0 WHERE deletedAt > 0 AND deletedAt > :cutoff AND (:id IS NULL OR id = :id)") suspend fun restoreBirthday(id: String?, cutoff: Long)
+    @Query("DELETE FROM birthdays WHERE deletedAt > 0 AND deletedAt <= :cutoff AND (:id IS NULL OR id = :id)") suspend fun purgeBirthday(id: String?, cutoff: Long)
+    @Query("UPDATE shopping_lists SET deletedAt = 0 WHERE deletedAt > :cutoff AND deletedAt > 0 AND id IN (SELECT listId FROM shopping_items WHERE id = :id AND deletedAt > :cutoff)")
+    suspend fun restoreParentList(id: String, cutoff: Long)
+    @Transaction suspend fun restore(kind: String?, id: String?, cutoff: Long) {
+        if (kind == null || kind == "tasks") restoreTask(id, cutoff)
+        if (kind == null || kind == "shopping_lists") restoreShoppingList(id, cutoff)
+        if (kind == "shopping_items" && id != null) restoreParentList(id, cutoff)
+        if (kind == null || kind == "shopping_items") restoreShoppingItem(id, cutoff)
+        if (kind == null || kind == "note_folders") restoreNoteFolder(id, cutoff)
+        if (kind == null || kind == "notes") restoreNote(id, cutoff)
+        if (kind == null || kind == "recipe_groups") restoreRecipeGroup(id, cutoff)
+        if (kind == null || kind == "recipes") restoreRecipe(id, cutoff)
+        if (kind == null || kind == "movies") restoreMovie(id, cutoff)
+        if (kind == null || kind == "birthdays") restoreBirthday(id, cutoff)
+    }
+    @Transaction suspend fun purge(kind: String?, id: String?, cutoff: Long) {
+        if (kind == null || kind == "tasks") suppressTask(id, cutoff)
+        if (kind == null || kind == "tasks") purgeTask(id, cutoff)
+        if (kind == null || kind == "shopping_lists") purgeShoppingList(id, cutoff)
+        if (kind == null || kind == "shopping_items") purgeShoppingItem(id, cutoff)
+        if (kind == null || kind == "note_folders") purgeNoteFolder(id, cutoff)
+        if (kind == null || kind == "notes") purgeNote(id, cutoff)
+        if (kind == null || kind == "recipe_groups") purgeRecipeGroup(id, cutoff)
+        if (kind == null || kind == "recipes") purgeRecipe(id, cutoff)
+        if (kind == null || kind == "movies") purgeMovie(id, cutoff)
+        if (kind == null || kind == "birthdays") purgeBirthday(id, cutoff)
+    }
+}

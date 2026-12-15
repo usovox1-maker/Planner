@@ -28,7 +28,7 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(request) { if (request == "birthday") { settingsOpen = false; opened = false; birthdayOpen = true } }
     var trashOpen by remember { mutableStateOf(false) }
-    if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).notes()) { trashOpen = false }
+    if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash()) { trashOpen = false }
     else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
     else if (opened) CycleGate { opened = false }

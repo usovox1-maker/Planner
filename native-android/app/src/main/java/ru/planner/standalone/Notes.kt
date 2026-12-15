@@ -15,14 +15,14 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Entity(tableName = "note_folders")
-data class NoteFolder(@PrimaryKey val id: String, val title: String)
+data class NoteFolder(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Entity(tableName = "notes", foreignKeys = [ForeignKey(entity = NoteFolder::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("folderId")])
 data class Note(@PrimaryKey val id: String, val folderId: String?, val title: String, val body: String, val updatedAt: Long, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM note_folders ORDER BY title")
+    @Query("SELECT * FROM note_folders WHERE deletedAt = 0 ORDER BY title")
     fun folders(): Flow<List<NoteFolder>>
     @Query("SELECT * FROM notes WHERE deletedAt = 0 ORDER BY updatedAt DESC")
     fun notes(): Flow<List<Note>>
@@ -81,6 +81,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все заметки") }) }
             items(folders, key = { "folder-" + it.id }) { folder ->
                 FilterChip(filter == folder.id, { filter = folder.id }, label = { Text(folder.title) })
+                TrashButton(folder.title, !editing) { trash, now -> trash.trashNoteFolder(folder.id, now); if (filter == folder.id) filter = "" }
             }
             val visible = notes.filter { (filter.isEmpty() || it.folderId == filter) && (it.title.contains(query, true) || it.body.contains(query, true)) }
             if (visible.isEmpty()) item { Text("Нет заметок") }

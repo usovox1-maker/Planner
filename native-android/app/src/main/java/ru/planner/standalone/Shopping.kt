@@ -19,10 +19,10 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Entity(tableName = "shopping_lists")
-data class ShoppingList(@PrimaryKey val id: String, val title: String)
+data class ShoppingList(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Entity(tableName = "shopping_items", foreignKeys = [ForeignKey(entity = ShoppingList::class, parentColumns = ["id"], childColumns = ["listId"], onDelete = ForeignKey.CASCADE)], indices = [Index("listId")])
-data class ShoppingItem(@PrimaryKey val id: String, val listId: String, val title: String, val quantity: String, val unit: String, val category: String, val bought: Boolean = false)
+data class ShoppingItem(@PrimaryKey val id: String, val listId: String, val title: String, val quantity: String, val unit: String, val category: String, val bought: Boolean = false, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Entity(tableName = "product_categories")
 data class ProductCategory(@PrimaryKey val name: String, val category: String)
@@ -32,15 +32,15 @@ data class PurchaseHistory(@PrimaryKey val itemId: String, val name: String, val
 
 @Dao
 interface ShoppingDao {
-    @Query("SELECT * FROM shopping_items ORDER BY title") fun allItems(): Flow<List<ShoppingItem>>
-    @Query("SELECT * FROM shopping_lists ORDER BY title")
+    @Query("SELECT * FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) ORDER BY title") fun allItems(): Flow<List<ShoppingItem>>
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt = 0 ORDER BY title")
     fun lists(): Flow<List<ShoppingList>>
-    @Query("SELECT * FROM shopping_items WHERE listId = :id ORDER BY bought, category, title")
+    @Query("SELECT * FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) AND listId = :id ORDER BY bought, category, title")
     fun items(id: String): Flow<List<ShoppingItem>>
     @Insert suspend fun addList(list: ShoppingList)
-    @Query("SELECT * FROM shopping_items WHERE listId = :id")
+    @Query("SELECT * FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) AND listId = :id")
     suspend fun snapshot(id: String): List<ShoppingItem>
-    @Query("SELECT DISTINCT category FROM shopping_items ORDER BY category")
+    @Query("SELECT DISTINCT category FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) ORDER BY category")
     fun categories(): Flow<List<String>>
     @Transaction
     suspend fun repeatList(source: String, target: ShoppingList) {
@@ -87,7 +87,7 @@ interface ShoppingDao {
     }
     @Query("UPDATE shopping_items SET bought = :bought WHERE id = :id")
     suspend fun mark(id: String, bought: Boolean)
-    @Query("SELECT * FROM shopping_items WHERE id = :id")
+    @Query("SELECT * FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) AND id = :id")
     suspend fun findItem(id: String): ShoppingItem?
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun recordPurchase(entry: PurchaseHistory)
@@ -216,6 +216,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                     FilterChip(selected = selected == list.id, onClick = { selected = list.id }, label = { Text(list.title) }, modifier = Modifier.weight(1f))
                     TextButton(onClick = { repeatSource = list.id; repeatTitle = list.title + " (копия)" }) { Text("Повторить") }
                 }
+                TrashButton(list.title) { trash, now -> trash.trashShoppingList(list.id, now); if (selected == list.id) selected = "" }
             }
         }
         if (lists.any { it.id == selected }) {
@@ -269,12 +270,15 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 if (!grouped || group !in collapsed) items(entries, key = { it.id }) { product ->
                     Column {
                         ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, true); error = false } catch (e: Exception) { error = true } } }
-                        if (!storeMode) TextButton(onClick = { editingId = product.id; editedCategory = product.category }) { Text("Изменить группу") }
+                        if (!storeMode) {
+                            TextButton(onClick = { editingId = product.id; editedCategory = product.category }) { Text("Изменить группу") }
+                            TrashButton(product.title) { trash, now -> trash.trashShoppingItem(product.id, now) }
+                        }
                     }
                 }
             }
             item { Text("Купленные", style = MaterialTheme.typography.titleMedium) }
-            items(products.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, false); error = false } catch (e: Exception) { error = true } } } }
+            items(products.filter { it.bought }, key = { it.id }) { product -> ProductRow(product, storeMode) { scope.launch { try { dao.setBought(product.id, false); error = false } catch (e: Exception) { error = true } } }; if (!storeMode) TrashButton(product.title) { trash, now -> trash.trashShoppingItem(product.id, now) } }
         }
         if (error) item { Text("Не удалось сохранить изменение", color = MaterialTheme.colorScheme.error) }
     }

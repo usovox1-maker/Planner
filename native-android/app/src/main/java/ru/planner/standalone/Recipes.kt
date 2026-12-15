@@ -24,16 +24,16 @@ import java.io.File
 import java.util.UUID
 
 @Entity(tableName = "recipe_groups")
-data class RecipeGroup(@PrimaryKey val id: String, val title: String)
+data class RecipeGroup(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Entity(tableName = "recipes", foreignKeys = [ForeignKey(entity = RecipeGroup::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("groupId")])
-data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String)
+data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Dao
 interface RecipeDao {
-    @Query("SELECT * FROM recipes ORDER BY title")
+    @Query("SELECT * FROM recipes WHERE deletedAt = 0 ORDER BY title")
     fun recipes(): Flow<List<Recipe>>
-    @Query("SELECT * FROM recipe_groups ORDER BY title")
+    @Query("SELECT * FROM recipe_groups WHERE deletedAt = 0 ORDER BY title")
     fun groups(): Flow<List<RecipeGroup>>
     @Insert suspend fun addGroup(group: RecipeGroup)
     @Upsert suspend fun save(recipe: Recipe)
@@ -183,11 +183,12 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
             item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новый рецепт") }; TextButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }) { Text("Импорт по ссылке") }; TextButton(onClick = { newGroup = true }) { Text("Новая группа") } }
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все рецепты") }) }
-            items(groups, key = { "group-" + it.id }) { group -> FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) }) }
+            items(groups, key = { "group-" + it.id }) { group -> FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) }); TrashButton(group.title, !editing) { trash, now -> trash.trashRecipeGroup(group.id, now); if (filter == group.id) filter = "" } }
             val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
             if (visible.isEmpty()) item { Text("Нет рецептов") }
             items(visible, key = { it.id }) { recipe ->
                 OutlinedButton(enabled = !editing, onClick = { open(recipe) }, modifier = Modifier.fillMaxWidth()) { Text(recipe.title) }
+                TrashButton(recipe.title, !editing) { trash, now -> trash.trashRecipe(recipe.id, now) }
             }
             if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
         }

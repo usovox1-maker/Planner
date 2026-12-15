@@ -31,6 +31,7 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
             if (task.seriesId.isNotBlank()) Text("Повторяющаяся задача", style = MaterialTheme.typography.labelSmall)
             if (task.originalDay.isNotBlank() && task.originalDay != task.day) Text("Исходная дата: " + task.originalDay)
             if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
+            TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) }
         }
     }
 }

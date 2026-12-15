@@ -23,11 +23,11 @@ import java.util.UUID
 import java.time.LocalDate
 
 @Entity(tableName = "movies")
-data class Movie(@PrimaryKey val id: String, val title: String, val year: String, val genre: String, val description: String, val status: String, val rating: Int, val comment: String, val source: String, val watchedAt: String, @ColumnInfo(defaultValue = "''") val poster: String = "")
+data class Movie(@PrimaryKey val id: String, val title: String, val year: String, val genre: String, val description: String, val status: String, val rating: Int, val comment: String, val source: String, val watchedAt: String, @ColumnInfo(defaultValue = "''") val poster: String = "", @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Dao
 interface MovieDao {
-    @Query("SELECT * FROM movies ORDER BY title")
+    @Query("SELECT * FROM movies WHERE deletedAt = 0 ORDER BY title")
     fun movies(): Flow<List<Movie>>
     @Upsert suspend fun save(movie: Movie)
 }
@@ -130,6 +130,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                         if (movie.watchedAt.isNotBlank()) Text("Просмотрено: " + movie.watchedAt)
                     }
                 }
+                TrashButton(movie.title, !editing) { trash, now -> trash.trashMovie(movie.id, now) }
             }
         }
     }
