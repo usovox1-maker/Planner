@@ -25,7 +25,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     private var sharedUrl by mutableStateOf("")
+    private var widgetRequest by mutableStateOf("")
     private fun receive(intent: Intent?) {
+        widgetRequest = intent?.getStringExtra("planner_widget").orEmpty().takeIf { it in listOf("today", "calendar", "shopping", "quick") }.orEmpty()
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             sharedUrl = SharedRecipeLink.extract(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()).orEmpty()
         }
@@ -37,10 +39,10 @@ class MainActivity : FragmentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) receive(intent) else sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty()
+        if (savedInstanceState == null) receive(intent) else { sharedUrl = savedInstanceState.getString("sharedUrl").orEmpty(); widgetRequest = savedInstanceState.getString("widgetRequest").orEmpty() }
         ReminderWorker.schedule(this)
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl) { sharedUrl = "" } }
+        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl, { sharedUrl = "" }, widgetRequest) { widgetRequest = "" } }
     }
     override fun onResume() {
         super.onResume()
@@ -48,13 +50,14 @@ class MainActivity : FragmentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("sharedUrl", sharedUrl)
+        outState.putString("widgetRequest", widgetRequest)
         super.onSaveInstanceState(outState)
     }
 }
 
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
-fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, sharedUrl: String, consumeShare: () -> Unit) {
+fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, sharedUrl: String, consumeShare: () -> Unit, widgetRequest: String = "", consumeWidget: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember { AppearanceSettings(context) }
     val systemDark = isSystemInDarkTheme()
@@ -74,6 +77,15 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
         selected = when(kind) { "task" -> 0; "purchase" -> 1; "note","movie" -> 2; "recipe" -> 3; else -> 4 }
         request = kind
         addMenu = false
+    }
+    LaunchedEffect(widgetRequest) {
+        if (widgetRequest.isNotBlank()) {
+            searchOpen = false
+            selected = if (widgetRequest == "shopping") 1 else 0
+            if (widgetRequest == "quick") request = "task"
+            if (widgetRequest == "calendar" || widgetRequest == "today") request = widgetRequest
+            consumeWidget()
+        }
     }
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjusted) {
@@ -123,6 +135,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, request: S
     val scope = rememberCoroutineScope()
     var month by rememberSaveable { mutableStateOf(day.substring(0,7)) }
     var calendarOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(request) { if (request == "calendar" || request == "today") { day = LocalDate.now().toString(); calendarOpen = request == "calendar"; consumeAdd() } }
     val displayed = java.time.YearMonth.parse(month)
     val monthTasks by remember(month) { dao.observeRange(displayed.atDay(1).toString(), displayed.atEndOfMonth().toString()) }.collectAsStateWithLifecycle(emptyList())
     LaunchedEffect(day) { month = day.substring(0,7) }

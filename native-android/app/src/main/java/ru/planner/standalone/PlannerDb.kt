@@ -67,7 +67,7 @@ interface TaskDao {
 @Entity(tableName = "private_cycle_data")
 data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
 
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class], version = 15, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class], version = 16, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
@@ -147,6 +147,10 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(14, 15) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS private_cycle_data (id INTEGER NOT NULL PRIMARY KEY, encrypted BLOB NOT NULL)")
+                }
+            }, object : androidx.room.migration.Migration(15, 16) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE recipes ADD COLUMN stepPhotos TEXT NOT NULL DEFAULT '{}'")
                 }
             }).build().also { instance = it }
         }

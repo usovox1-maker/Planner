@@ -32,6 +32,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val future = pending.mapNotNull { runCatching { LocalTime.parse(it.time) }.getOrNull() }.filter { it.isAfter(now) }.toMutableList()
             if (birthdayTime.isAfter(now)) future.add(birthdayTime)
             ReminderAlarm.next(context, future.minOrNull()?.let { today.atTime(it) } ?: today.plusDays(1).atStartOfDay())
+            PlannerWidgets.refresh(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel("planner_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()

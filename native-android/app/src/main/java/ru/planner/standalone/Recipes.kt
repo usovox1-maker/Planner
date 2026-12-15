@@ -27,7 +27,7 @@ import java.util.UUID
 data class RecipeGroup(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Entity(tableName = "recipes", foreignKeys = [ForeignKey(entity = RecipeGroup::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("groupId")])
-data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
+data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "'{}'") val stepPhotos: String = "{}")
 
 @Dao
 interface RecipeDao {
@@ -64,15 +64,18 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var servings by rememberSaveable { mutableStateOf("") }
     var duration by rememberSaveable { mutableStateOf("") }
     var photo by rememberSaveable { mutableStateOf("") }
+    var stepPhotos by rememberSaveable { mutableStateOf("{}") }
+    var selectedStep by rememberSaveable { mutableStateOf<String?>(null) }
     var source by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
+            val step = selectedStep
             busy = true
             scope.launch {
                 try {
-                    photo = withContext(Dispatchers.IO) {
+                    val filename = withContext(Dispatchers.IO) {
                         val dir = File(context.filesDir, "recipe_photos").apply { mkdirs() }
                         val file = File(dir, UUID.randomUUID().toString())
                         try {
@@ -95,6 +98,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                             file.name
                         } catch (e: Exception) { file.delete(); throw e }
                     }
+                    if (step == null) photo = filename else stepPhotos = org.json.JSONObject(stepPhotos).put(step, filename).toString()
+                    selectedStep = null
                     error = ""
                 } catch (e: Exception) { error = "Не удалось сохранить фото (до 20 МБ)" }
                 finally { busy = false }
@@ -110,6 +115,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         servings = recipe?.servings ?: ""
         duration = recipe?.duration ?: ""
         photo = recipe?.photo ?: ""
+        stepPhotos = recipe?.stepPhotos ?: "{}"
+        selectedStep = null
         source = recipe?.source ?: ""
         error = ""
         editing = true
@@ -204,19 +211,40 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                     }
                 }
                 bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото рецепта", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
-                OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Выбрать главное фото") }
+                OutlinedButton(enabled = !busy, onClick = { selectedStep = null; picker.launch("image/*") }) { Text("Выбрать главное фото") }
             }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(ingredients, { ingredients = it }, trailingIcon = { VoiceInput { spoken -> ingredients = if (ingredients.isBlank()) spoken else ingredients + " " + spoken } }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
             item { Text("Например: Мука; 500; г"); TextButton(enabled = !busy && Ingredients.parse(ingredients).isNotEmpty(), onClick = { target = ""; message = ""; transfer = true }) { Text("В список покупок") }; if (message.isNotBlank()) Text(message) }
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            items(steps.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinct().toList(), key = { "step:" + it }) { step ->
+                Text(step, style = MaterialTheme.typography.labelMedium)
+                val name = org.json.JSONObject(stepPhotos).optString(step)
+                var stepBitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                LaunchedEffect(name) {
+                    stepBitmap = withContext(Dispatchers.IO) {
+                        if (name.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "recipe_photos"), name).path, BitmapFactory.Options().apply { inSampleSize = 4 })
+                    }
+                }
+                stepBitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото шага", modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) }
+                TextButton(enabled = !busy, onClick = { selectedStep = step; picker.launch("image/*") }) { Text("Фото шага") }
+                if (name.isNotBlank()) TextButton(enabled = !busy, onClick = { stepPhotos = org.json.JSONObject(stepPhotos).apply { remove(step) }.toString() }) { Text("Убрать фото шага") }
+            }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }
             item { FilterChip(groupId == null, { groupId = null }, label = { Text("Без группы") }) }
             items(groups, key = { it.id }) { group -> FilterChip(groupId == group.id, { groupId = group.id }, label = { Text(group.title) }) }
             item {
                 Button(enabled = !busy && title.isNotBlank() && photo.isNotBlank(), onClick = {
-                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim())
+                    if (recipes.any { it.id != id && ((source.isNotBlank() && it.source.trimEnd('/') == source.trim().trimEnd('/')) || (it.title.equals(title.trim(), true) && it.ingredients.trim() == ingredients.trim())) }) {
+                        error = "Такой рецепт уже существует"
+                        return@Button
+                    }
+                    val savedPhotos = org.json.JSONObject().apply {
+                        val current = org.json.JSONObject(stepPhotos)
+                        steps.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinct().forEach { step -> if (current.has(step)) put(step, current.getString(step)) }
+                    }
+                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim(), stepPhotos = savedPhotos.toString())
                     busy = true
                     scope.launch { try { dao.save(recipe); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить рецепт" } finally { busy = false } }
                 }) { Text("Сохранить") }

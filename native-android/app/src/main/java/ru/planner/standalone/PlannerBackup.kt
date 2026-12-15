@@ -16,8 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Logical snapshot: no WAL, machine-specific keys, PIN hashes or unencrypted temporary backups. */
-internal class PlannerBackup(private val context: Context) {
-    private val room = PlannerDb.get(context)
+internal class PlannerBackup(private val context: Context, private val room: PlannerDb = PlannerDb.get(context)) {
     private val tables = listOf("task_series", "tasks", "shopping_lists", "shopping_items", "product_categories",
         "purchase_history", "note_folders", "notes", "recipe_groups", "recipes", "movies", "birthdays")
     private val mediaColumns = mapOf("recipes" to ("photo" to "recipe_photos"), "movies" to ("poster" to "movie_posters"))
@@ -29,7 +28,7 @@ internal class PlannerBackup(private val context: Context) {
         return Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
     }
     suspend fun export(uri: Uri, password: CharArray, privateAuthorized: Boolean) {
-        val root = JSONObject().put("schema", 15)
+        val root = JSONObject().put("schema", 16)
         val data = JSONObject()
         val media = JSONObject()
         room.withTransaction {
@@ -57,6 +56,19 @@ internal class PlannerBackup(private val context: Context) {
                                 totalMedia += encoded.length
                                 require(totalMedia <= BackupCrypto.MAX_PLAIN)
                                 media.put("$dir/$name", encoded)
+                            }
+                        }
+                        if (table == "recipes") {
+                            val photos = JSONObject(row.getString("stepPhotos"))
+                            for (step in photos.keys()) {
+                                val name = photos.getString(step)
+                                val key = "recipe_photos/$name"
+                                if (!media.has(key)) {
+                                    val encoded = encodeMedia("recipe_photos", name)
+                                    totalMedia += encoded.length
+                                    require(totalMedia <= BackupCrypto.MAX_PLAIN)
+                                    media.put(key, encoded)
+                                }
                             }
                         }
                         rows.put(row)
@@ -99,7 +111,7 @@ internal class PlannerBackup(private val context: Context) {
         val encrypted = readBounded(uri)
         val plain = BackupCrypto.decrypt(encrypted, password)
         val root = try { JSONObject(plain.toString(Charsets.UTF_8)) } finally { plain.fill(0) }
-        require(root.getInt("schema") == 15)
+        require(root.getInt("schema") in 15..16)
         val objects = root.getJSONObject("data")
         require(objects.keys().asSequence().toSet() == tables.toSet())
         val media = root.getJSONObject("media")
@@ -127,6 +139,7 @@ internal class PlannerBackup(private val context: Context) {
                     val rows = objects.getJSONArray(table)
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
+                        if (table == "recipes" && root.getInt("schema") == 15) row.put("stepPhotos", "{}")
                         require(row.keys().asSequence().toSet() == schema.keys)
                         val values = ContentValues()
                         for ((column, type) in schema) {
@@ -138,20 +151,26 @@ internal class PlannerBackup(private val context: Context) {
                                 else -> error("Unsupported column")
                             }
                         }
+                        fun restoreMedia(dir: String, name: String): String {
+                            require(mediaName(name))
+                            val key = "$dir/$name"
+                            return mapped.getOrPut(key) {
+                                val target = File(File(context.filesDir, dir).apply { mkdirs() }, UUID.randomUUID().toString())
+                                newFiles.add(target)
+                                val bytes = Base64.decode(media.getString(key), Base64.NO_WRAP)
+                                target.outputStream().use { stream -> stream.write(bytes); stream.fd.sync() }
+                                target.name
+                            }
+                        }
                         mediaColumns[table]?.let { (column, dir) ->
                             val name = row.getString(column)
-                            if (name.isNotEmpty()) {
-                                require(mediaName(name))
-                                val key = "$dir/$name"
-                                val newName = mapped.getOrPut(key) {
-                                    val target = File(File(context.filesDir, dir).apply { mkdirs() }, UUID.randomUUID().toString())
-                                    newFiles.add(target)
-                                    val bytes = Base64.decode(media.getString(key), Base64.NO_WRAP)
-                                    target.outputStream().use { stream -> stream.write(bytes); stream.fd.sync() }
-                                    target.name
-                                }
-                                values.put(column, newName)
-                            }
+                            if (name.isNotEmpty()) values.put(column, restoreMedia(dir, name))
+                        }
+                        if (table == "recipes") {
+                            val photos = JSONObject(row.getString("stepPhotos"))
+                            val restored = JSONObject()
+                            for (step in photos.keys()) restored.put(step, restoreMedia("recipe_photos", photos.getString(step)))
+                            values.put("stepPhotos", restored.toString())
                         }
                         sql.insert(table, if (merge) SQLiteDatabase.CONFLICT_IGNORE else SQLiteDatabase.CONFLICT_ABORT, values)
                     }
