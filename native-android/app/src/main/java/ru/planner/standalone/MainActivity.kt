@@ -22,13 +22,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = PlannerDb.get(this)
-        setContent { Planner(db.tasks(), db.shopping(), db.notes()) }
+        setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes()) }
     }
 }
 
 private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
 @Composable
-fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao) {
+fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao) {
     val dark = isSystemInDarkTheme()
     val colors = if (dark) darkColorScheme(primary = Color(0xFFA5DFAD), background = Color(0xFF172B24), surface = Color(0xFF253B32), onSurface = Color(0xFFF0F5EB))
     else lightColorScheme(primary = Color(0xFF467B50), background = Color(0xFFF2F5EB), surface = Color.White, onSurface = Color(0xFF254B32))
@@ -46,6 +46,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao) {
                     if (selected == 0) Plan(dao, wide)
                     else if (selected == 1) Shopping(shopping)
                     else if (selected == 2) Notes(notes, wide)
+                    else if (selected == 3) Recipes(recipes, wide)
                     else Text("${sections[selected]} — раздел в разработке", style = MaterialTheme.typography.titleLarge)
                 }
             }

@@ -16,11 +16,12 @@ interface TaskDao {
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id")
     suspend fun complete(id: String, completed: Boolean)
 }
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class], version = 5, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class], version = 6, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun shopping(): ShoppingDao
     abstract fun notes(): NoteDao
+    abstract fun recipes(): RecipeDao
     companion object {
         @Volatile private var instance: PlannerDb? = null
         fun get(context: Context): PlannerDb = instance ?: synchronized(this) {
@@ -44,6 +45,12 @@ abstract class PlannerDb : RoomDatabase() {
                     db.execSQL("CREATE TABLE IF NOT EXISTS note_folders (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
                     db.execSQL("CREATE TABLE IF NOT EXISTS notes (id TEXT NOT NULL PRIMARY KEY, folderId TEXT, title TEXT NOT NULL, body TEXT NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(folderId) REFERENCES note_folders(id) ON DELETE SET NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId ON notes(folderId)")
+                }
+            }, object : androidx.room.migration.Migration(5, 6) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS recipe_groups (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS recipes (id TEXT NOT NULL PRIMARY KEY, groupId TEXT, title TEXT NOT NULL, ingredients TEXT NOT NULL, steps TEXT NOT NULL, servings TEXT NOT NULL, duration TEXT NOT NULL, photo TEXT NOT NULL, source TEXT NOT NULL, FOREIGN KEY(groupId) REFERENCES recipe_groups(id) ON DELETE SET NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_recipes_groupId ON recipes(groupId)")
                 }
             }).build().also { instance = it }
         }

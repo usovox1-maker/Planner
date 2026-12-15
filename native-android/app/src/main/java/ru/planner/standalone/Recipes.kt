@@ -1,0 +1,166 @@
+package ru.planner.standalone
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.room.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+@Entity(tableName = "recipe_groups")
+data class RecipeGroup(@PrimaryKey val id: String, val title: String)
+
+@Entity(tableName = "recipes", foreignKeys = [ForeignKey(entity = RecipeGroup::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("groupId")])
+data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String)
+
+@Dao
+interface RecipeDao {
+    @Query("SELECT * FROM recipes ORDER BY title")
+    fun recipes(): Flow<List<Recipe>>
+    @Query("SELECT * FROM recipe_groups ORDER BY title")
+    fun groups(): Flow<List<RecipeGroup>>
+    @Insert suspend fun addGroup(group: RecipeGroup)
+    @Upsert suspend fun save(recipe: Recipe)
+}
+
+@Composable
+fun Recipes(dao: RecipeDao, wide: Boolean) {
+    val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
+    val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var filter by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var groupName by rememberSaveable { mutableStateOf("") }
+    var newGroup by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var id by rememberSaveable { mutableStateOf("") }
+    var groupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var ingredients by rememberSaveable { mutableStateOf("") }
+    var steps by rememberSaveable { mutableStateOf("") }
+    var servings by rememberSaveable { mutableStateOf("") }
+    var duration by rememberSaveable { mutableStateOf("") }
+    var photo by rememberSaveable { mutableStateOf("") }
+    var source by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    photo = withContext(Dispatchers.IO) {
+                        val dir = File(context.filesDir, "recipe_photos").apply { mkdirs() }
+                        val file = File(dir, UUID.randomUUID().toString())
+                        try {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                file.outputStream().use { output ->
+                                    val buffer = ByteArray(8192)
+                                    var total = 0L
+                                    while (true) {
+                                        val n = input.read(buffer)
+                                        if (n < 0) break
+                                        total += n
+                                        require(total <= 20L * 1024 * 1024) { "Фото слишком большое" }
+                                        output.write(buffer, 0, n)
+                                    }
+                                }
+                            } ?: error("Не удалось открыть фото")
+                            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(file.path, options)
+                            require(options.outWidth > 0 && options.outHeight > 0)
+                            file.name
+                        } catch (e: Exception) { file.delete(); throw e }
+                    }
+                    error = ""
+                } catch (e: Exception) { error = "Не удалось сохранить фото (до 20 МБ)" }
+                finally { busy = false }
+            }
+        }
+    }
+    fun open(recipe: Recipe?) {
+        id = recipe?.id ?: UUID.randomUUID().toString()
+        groupId = if (recipe != null) recipe.groupId else filter.takeIf { it.isNotBlank() }
+        title = recipe?.title ?: ""
+        ingredients = recipe?.ingredients ?: ""
+        steps = recipe?.steps ?: ""
+        servings = recipe?.servings ?: ""
+        duration = recipe?.duration ?: ""
+        photo = recipe?.photo ?: ""
+        source = recipe?.source ?: ""
+        error = ""
+        editing = true
+    }
+    if (newGroup) AlertDialog(onDismissRequest = { newGroup = false }, title = { Text("Новая группа") },
+        text = { OutlinedTextField(groupName, { groupName = it }, label = { Text("Название") }) },
+        confirmButton = { TextButton(enabled = groupName.isNotBlank() && !busy, onClick = {
+            val group = RecipeGroup(UUID.randomUUID().toString(), groupName.trim())
+            busy = true
+            scope.launch { try { dao.addGroup(group); filter = group.id; newGroup = false; groupName = "" } catch (e: Exception) { error = "Не удалось создать группу" } finally { busy = false } }
+        }) { Text("Создать") } },
+        dismissButton = { TextButton(onClick = { newGroup = false }) { Text("Отмена") } })
+    val listing: @Composable () -> Unit = {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text("Рецепты", style = MaterialTheme.typography.headlineLarge) }
+            item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth()) }
+            item { Button(enabled = !editing, onClick = { open(null) }) { Text("Новый рецепт") }; TextButton(onClick = { newGroup = true }) { Text("Новая группа") } }
+            item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все рецепты") }) }
+            items(groups, key = { "group-" + it.id }) { group -> FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) }) }
+            val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
+            if (visible.isEmpty()) item { Text("Нет рецептов") }
+            items(visible, key = { it.id }) { recipe ->
+                OutlinedButton(enabled = !editing, onClick = { open(recipe) }, modifier = Modifier.fillMaxWidth()) { Text(recipe.title) }
+            }
+            if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    val editor: @Composable () -> Unit = {
+        if (editing) LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text("Рецепт", style = MaterialTheme.typography.titleLarge) }
+            item {
+                val bitmap by produceState<android.graphics.Bitmap?>(null, photo) {
+                    value = withContext(Dispatchers.IO) {
+                        if (photo.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "recipe_photos"), photo).path, BitmapFactory.Options().apply { inSampleSize = 4 })
+                    }
+                }
+                bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото рецепта", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
+                OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Выбрать главное фото") }
+            }
+            item { OutlinedTextField(title, { title = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(ingredients, { ingredients = it }, label = { Text("Ингредиенты, по одному на строку") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(steps, { steps = it }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }) }
+            item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }
+            item { FilterChip(groupId == null, { groupId = null }, label = { Text("Без группы") }) }
+            items(groups, key = { it.id }) { group -> FilterChip(groupId == group.id, { groupId = group.id }, label = { Text(group.title) }) }
+            item {
+                Button(enabled = !busy && title.isNotBlank() && photo.isNotBlank(), onClick = {
+                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim())
+                    busy = true
+                    scope.launch { try { dao.save(recipe); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить рецепт" } finally { busy = false } }
+                }) { Text("Сохранить") }
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        } else Text("Выбери рецепт")
+    }
+    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Box(Modifier.weight(1f)) { listing() }; Box(Modifier.weight(1f)) { editor() }
+    } else if (editing) editor() else listing()
+}

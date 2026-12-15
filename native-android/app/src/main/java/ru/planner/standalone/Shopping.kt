@@ -1,6 +1,6 @@
 package ru.planner.standalone
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -118,7 +118,7 @@ fun Shopping(dao: ShoppingDao) {
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var repeatSource by rememberSaveable { mutableStateOf("") }
     var repeatTitle by rememberSaveable { mutableStateOf("") }
-    val activity = context as? Activity
+    val activity = LocalActivity.current
     DisposableEffect(activity, storeMode) {
         if (storeMode) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { if (storeMode) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
