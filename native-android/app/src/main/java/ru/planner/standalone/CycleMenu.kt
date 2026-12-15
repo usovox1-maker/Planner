@@ -1,5 +1,9 @@
 package ru.planner.standalone
 import androidx.activity.compose.LocalActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -39,24 +43,66 @@ private fun CycleGate(back: () -> Unit) {
     var confirmation by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    val preferences = remember { context.getSharedPreferences("cycle_security", android.content.Context.MODE_PRIVATE) }
+    var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_enabled", false)) }
+    var pinVerified by remember { mutableStateOf(false) }
+    var prompt by remember { mutableStateOf<BiometricPrompt?>(null) }
+    val available = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     var generation by remember { mutableIntStateOf(0) }
     DisposableEffect(owner, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { generation++; unlocked = false; pin = ""; confirmation = "" }
+            if (event == Lifecycle.Event.ON_STOP) { generation++; unlocked = false; pinVerified = false; pin = ""; confirmation = ""; prompt?.cancelAuthentication() }
         }
         owner.lifecycle.addObserver(observer)
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
+            generation++
+            prompt?.cancelAuthentication()
             owner.lifecycle.removeObserver(observer)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+    fun authenticate(enabling: Boolean) {
+        val host = activity as? FragmentActivity ?: return
+        val attempt = generation
+        busy = true
+        error = ""
+        val next = BiometricPrompt(host, ContextCompat.getMainExecutor(context), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                busy = false
+                if (attempt != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                if (enabling && pinVerified && unlocked) {
+                    preferences.edit().putBoolean("biometric_enabled", true).apply()
+                    biometricEnabled = true
+                } else if (!enabling && biometricEnabled && configured) {
+                    unlocked = true
+                    pinVerified = false
+                }
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                busy = false
+                error = "Биометрический вход отменён или недоступен"
+            }
+        })
+        prompt = next
+        next.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Защищённый раздел «Цикл»")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).setNegativeButtonText("Отмена").build())
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Цикл", style = MaterialTheme.typography.headlineLarge)
         if (unlocked) {
             CycleRecords(Modifier.weight(1f))
-            Button(onClick = { unlocked = false }) { Text("Заблокировать") }
+            if (pinVerified) Row {
+                Text("Биометрический вход", Modifier.weight(1f))
+                Switch(checked = biometricEnabled, enabled = !busy && (available || biometricEnabled), onCheckedChange = {
+                    if (it) authenticate(true) else {
+                        preferences.edit().putBoolean("biometric_enabled", false).apply()
+                        biometricEnabled = false
+                    }
+                })
+            }
+            Button(onClick = { unlocked = false; pinVerified = false }) { Text("Заблокировать") }
         } else {
             Text(if (configured) "Введи PIN-код" else "Создай PIN-код из 6–12 цифр")
             OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(12) }, enabled = !busy, label = { Text("PIN-код") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
@@ -70,11 +116,13 @@ private fun CycleGate(back: () -> Unit) {
                         val result = withContext(Dispatchers.IO) { if (!configured) { security.setup(candidate); true } else security.verify(candidate) }
                         configured = security.configured
                         unlocked = result && generation == attemptGeneration && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        pinVerified = unlocked
                         if (!result) error = if (security.remainingSeconds() > 0) "Повтори через " + security.remainingSeconds() + " сек." else "Неверный PIN-код"
                     } catch (e: Exception) { error = "Не удалось выполнить проверку PIN-кода" }
                     finally { busy = false }
                 }
             }) { Text(if (configured) "Войти" else "Создать PIN-код") }
+            if (configured && biometricEnabled && available) OutlinedButton(enabled = !busy, onClick = { authenticate(false) }) { Text("Войти по биометрии") }
             if (busy) LinearProgressIndicator()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         }
