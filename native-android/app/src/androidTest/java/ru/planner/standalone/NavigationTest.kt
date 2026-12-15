@@ -3,6 +3,7 @@ package ru.planner.standalone
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,7 +73,9 @@ class NavigationTest {
         val name = "Список " + System.nanoTime()
         field("Название списка",name)
         click("Создать")
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Добавить продукт").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10000) { kotlinx.coroutines.runBlocking { PlannerDb.get(compose.activity).shopping().lists().first().any { it.title == name } } }
+        val controls = if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty()) "shopping-controls" else "shopping-products"
+        compose.onNodeWithTag(controls).performScrollToNode(hasText("Добавить продукт"))
         compose.onNodeWithTag("quick-add").performClick()
         field("Продукт","Тестовый продукт")
         click("Сохранить")

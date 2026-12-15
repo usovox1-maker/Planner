@@ -285,7 +285,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     val entriesScroll=rememberLazyListState()
     if(wide && !showHistory && !showSettings) {
         Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-            LazyColumn(Modifier.weight(0.9f),state=controlsScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){controls();listPicker()}
+            LazyColumn(Modifier.weight(0.9f).testTag("shopping-controls"),state=controlsScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){controls();listPicker()}
             LazyColumn(Modifier.weight(1.1f).testTag("shopping-products"),state=entriesScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){entries()}
         }
     } else LazyColumn(Modifier.fillMaxSize().testTag("shopping-products"),state=compactScroll,contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
