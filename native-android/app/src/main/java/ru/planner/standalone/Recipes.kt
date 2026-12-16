@@ -100,24 +100,25 @@ private fun RecipeThumbnail(recipe: Recipe) {
 }
 
 @Composable
-fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit, request: String = "", consumeAdd: () -> Unit = {}) {
+fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}, openShopping:(String)->Unit={}) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
-    val lists by remember(shopping) { shopping.lists() }.collectAsStateWithLifecycle(emptyList())
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var importUrl by rememberSaveable { mutableStateOf("") }
     var transfer by rememberSaveable { mutableStateOf(false) }
-    var target by rememberSaveable { mutableStateOf("") }
+    var transferDate by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var transferTitle by rememberSaveable { mutableStateOf("") }
+    var transferredList by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     var transferIngredients by rememberSaveable { mutableStateOf("") }
     var selectedIngredients by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
-    var newListTitle by rememberSaveable { mutableStateOf("Покупки") }
     var transferError by rememberSaveable { mutableStateOf("") }
-    fun startTransfer(text: String) {
+    fun startTransfer(text: String, recipeTitle:String) {
         transferIngredients = text
         selectedIngredients = ArrayList(Ingredients.parse(text).indices.toList())
-        target = lists.firstOrNull()?.id ?: ""
-        newListTitle = "Покупки"
+        transferDate = java.time.LocalDate.now().toString()
+        transferTitle = recipeTitle.trim()
+        transferredList = ""
         transferError = ""
         transfer = true
     }
@@ -141,6 +142,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var selectedStep by rememberSaveable { mutableStateOf<String?>(null) }
     var source by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    ReportEditorState(editing || transfer || importDialog || newGroup,onEditorState)
     var error by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -240,24 +242,13 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         AlertDialog(onDismissRequest = { if (!busy) transfer = false },
             title = { Text("Добавить ингредиенты в покупки") },
             text = { LazyColumn(modifier = Modifier.testTag("transfer-dialog-list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                item { Text("Куда добавить?", style = MaterialTheme.typography.titleMedium) }
-                items(lists, key = { it.id }) { list ->
-                    Row(Modifier.fillMaxWidth().selectable(selected = target == list.id, enabled = !busy,
-                        role = Role.RadioButton, onClick = { target = list.id; transferError = "" }).heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = target == list.id, onClick = null)
-                        Spacer(Modifier.width(8.dp)); Text(list.title)
-                    }
-                }
                 item {
-                    Row(Modifier.fillMaxWidth().selectable(selected = target.isEmpty(), enabled = !busy,
-                        role = Role.RadioButton, onClick = { target = ""; transferError = "" }).heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = target.isEmpty(), onClick = null)
-                        Spacer(Modifier.width(8.dp)); Text("Создать новый список")
-                    }
-                    if (target.isEmpty()) OutlinedTextField(newListTitle, { newListTitle = it }, enabled = !busy,
-                        label = { Text("Название списка") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("День покупок", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(enabled=!busy,onClick={
+                        val date=java.time.LocalDate.parse(transferDate)
+                        android.app.DatePickerDialog(context,{_,y,m,d->transferDate=java.time.LocalDate.of(y,m+1,d).toString()},date.year,date.monthValue-1,date.dayOfMonth).show()
+                    },modifier=Modifier.fillMaxWidth().testTag("transfer-date")) { Text(cycleDate(java.time.LocalDate.parse(transferDate))) }
+                    Text("Покупки на выбранный день")
                 }
                 item {
                     Text("Ингредиенты: выбрано ${chosen.size} из ${entries.size}", style = MaterialTheme.typography.titleMedium)
@@ -280,20 +271,15 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 if (transferError.isNotBlank()) item { Text(transferError, color = MaterialTheme.colorScheme.error) }
                 if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             } },
-            confirmButton = { PlannerButton(enabled = !busy && chosen.isNotEmpty() &&
-                (if (target.isEmpty()) newListTitle.isNotBlank() else lists.any { it.id == target }), onClick = {
-                val newList = if (target.isEmpty()) ShoppingList(UUID.randomUUID().toString(), newListTitle.trim()) else null
-                val listId = newList?.id ?: target
-                val listName = newList?.title ?: lists.firstOrNull { it.id == listId }?.title.orEmpty()
+            confirmButton = { PlannerButton(enabled = !busy && chosen.isNotEmpty() && transferTitle.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        if (newList != null) shopping.createListWithIngredients(newList, chosen)
-                        else shopping.addIngredients(listId, chosen)
+                        transferredList = shopping.addRecipeIngredients(transferDate, transferTitle, chosen)
                         transfer = false
-                        message = "Список «$listName»: ингредиенты добавлены (${chosen.size})."
+                        message = "Ингредиенты добавлены в покупки на ${cycleDate(java.time.LocalDate.parse(transferDate))} (${chosen.size})."
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { transferError = "Не удалось добавить ингредиенты. Проверьте список и повторите." }
+                    catch (e: Exception) { transferError = "Не удалось добавить ингредиенты. Попробуйте снова." }
                     finally { busy = false }
                 }
             }) { Text("Добавить") } },
@@ -301,7 +287,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     }
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" },
         title = { Text("Готово") }, text = { Text(message) },
-        confirmButton = { TextButton(onClick = { message = "" }) { Text("Закрыть") } })
+        confirmButton = { TextButton(onClick = { message = ""; if(transferredList.isNotBlank()) openShopping(transferredList) }) { Text("Открыть покупки") } }, dismissButton = { TextButton(onClick={message=""}){Text("Закрыть")} })
     if (newGroup) AlertDialog(onDismissRequest = { newGroup = false }, title = { Text(if(groupEditId.isBlank())"Новая группа" else "Редактировать группу") },
         text = { OutlinedTextField(groupName, { groupName = it }, label = { Text("Название") }, trailingIcon = { VoiceInput { groupName = it } }) },
         confirmButton = { TextButton(enabled = groupName.isNotBlank() && !busy, onClick = {
@@ -350,7 +336,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                     }
                 }
                 OutlinedButton(enabled = !editing && !busy && Ingredients.parse(recipe.ingredients).isNotEmpty(),
-                    onClick = { startTransfer(recipe.ingredients) }, modifier = Modifier.fillMaxWidth().testTag("recipe-transfer-" + recipe.id)) {
+                    onClick = { startTransfer(recipe.ingredients, recipe.title) }, modifier = Modifier.fillMaxWidth().testTag("recipe-transfer-" + recipe.id)) {
                     Text("Ингредиенты в покупки")
                 }
             }
@@ -369,8 +355,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val editor: @Composable () -> Unit = {
         if (editing) Column(Modifier.fillMaxSize()) {
             EditorHeader("Рецепт", busy, title.isNotBlank() && photo.isNotBlank(), { editing = false }, ::saveRecipe)
-            PlannerButton(enabled = !busy && Ingredients.parse(ingredients).isNotEmpty(),
-                onClick = { startTransfer(ingredients) }, modifier = Modifier.fillMaxWidth().testTag("editor-transfer")) {
+            PlannerButton(enabled = !busy && title.isNotBlank() && Ingredients.parse(ingredients).isNotEmpty(),
+                onClick = { startTransfer(ingredients,title) }, modifier = Modifier.fillMaxWidth().testTag("editor-transfer")) {
                 Text("Ингредиенты в покупки")
             }
             if (photo.isBlank()) Text("Главное фото обязательно", color = MaterialTheme.colorScheme.onSurfaceVariant)

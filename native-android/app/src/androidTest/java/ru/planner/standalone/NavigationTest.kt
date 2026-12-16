@@ -70,7 +70,9 @@ class NavigationTest {
         compose.onNode(hasText("Название") and hasSetTextAction()).assertTextContains(title+" изменена")
         click("Отмена")
         compose.onNodeWithTag("plan-tasks").performScrollToIndex(0)
-        compose.onNodeWithTag("day-progress").assertExists()
+        compose.onNodeWithText("Поиск задач").assertDoesNotExist()
+        compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText(title+" изменена"))
+        compose.onNodeWithText(title+" изменена").assertIsDisplayed()
     }
     @Test fun shoppingQuickAddCreatesListAndProduct() {
         click("Покупки")
@@ -91,7 +93,10 @@ class NavigationTest {
     }
     @Test fun noteEditorAndRecipeImportDialog() {
         click("Заметки")
+        compose.onNodeWithText("Новая папка").assertDoesNotExist()
+        compose.onNodeWithText("Все заметки").assertDoesNotExist()
         click("Новая заметка")
+        compose.onNodeWithTag("quick-add").assertDoesNotExist()
         val title = "Заметка " + System.nanoTime()
         field("Заголовок",title)
         field("Текст","Текст проверки")
@@ -159,6 +164,8 @@ class NavigationTest {
     @Test fun movieQuickAddAndViewSwitch() {
         click("Заметки")
         click("Фильмы")
+        compose.onNodeWithText("Все фильмы").assertDoesNotExist()
+        compose.onNodeWithText("Новый жанр").assertDoesNotExist()
         click("Галерея")
         click("Список")
         compose.onNodeWithTag("quick-add").performClick()
@@ -180,48 +187,48 @@ class NavigationTest {
     @Test fun recipeTransfersSelectedIngredientsAndMergesQuantities() {
         val db = PlannerDb.get(compose.activity)
         val id = java.util.UUID.randomUUID().toString()
-        val listId = java.util.UUID.randomUUID().toString()
         val title = "Тест переноса " + id.take(8)
-        val listName = "Список для рецепта " + id.take(8)
-        kotlinx.coroutines.runBlocking {
-            db.recipes().save(Recipe(id, null, title, "Мука; 500; г\nСоль; 2; г", "Смешать", "", "", "", ""))
-            db.shopping().addList(ShoppingList(listId, listName))
-            db.shopping().addItem(ShoppingItem("existing-$id", listId, "Мука", "1", "кг", "Прочее"))
+        val other = "Другой рецепт " + id.take(8)
+        val today=java.time.LocalDate.now().toString()
+        val product="Мука "+id.take(8)
+        val listId=kotlinx.coroutines.runBlocking {
+            db.recipes().save(Recipe(id, null, title, "$product; 500; г\nСоль; 2; г", "Смешать", "", "", "", ""))
+            db.shopping().addRecipeIngredients(today,other,listOf(Ingredient(product,"1","кг")))
         }
         click("Рецепты")
         val listing = compose.onNodeWithTag("recipe-list")
         listing.performScrollToNode(hasTestTag("recipe-transfer-$id"))
         compose.onNodeWithTag("recipe-transfer-$id").performClick()
         val dialog = compose.onNodeWithTag("transfer-dialog-list")
-        dialog.performScrollToNode(hasText(listName))
-        click(listName)
+        compose.onNodeWithTag("transfer-date").assertExists()
+        compose.onNodeWithText("Создать новый список").assertDoesNotExist()
         dialog.performScrollToNode(hasTestTag("transfer-ingredient-1"))
         compose.onNodeWithTag("transfer-ingredient-1").assertIsOn().performClick()
         compose.onNodeWithTag("transfer-ingredient-1").assertIsOff()
         capture("recipe-transfer")
         click("Добавить")
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Список «$listName»: ингредиенты добавлены (1).").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Открыть покупки").fetchSemanticsNodes().isNotEmpty() }
         click("Закрыть")
-        val result = kotlinx.coroutines.runBlocking { db.shopping().snapshot(listId) }
-        org.junit.Assert.assertEquals(1, result.size)
-        org.junit.Assert.assertEquals("1.5", result.single().quantity)
-        org.junit.Assert.assertEquals("кг", result.single().unit)
+        val result = kotlinx.coroutines.runBlocking { db.shopping().snapshot(listId).single { it.title==product } }
+        org.junit.Assert.assertEquals("1.5", result.quantity)
+        org.junit.Assert.assertEquals("кг", result.unit)
+        org.junit.Assert.assertEquals(setOf(other,title),decodeRecipeSources(result.recipeSources).toSet())
         listing.performScrollToNode(hasText(title))
         click(title)
+        compose.onNodeWithTag("quick-add").assertDoesNotExist()
         compose.onNodeWithTag("editor-transfer").assertIsDisplayed().performClick()
-        dialog.performScrollToNode(hasText("Создать новый список"))
-        click("Создать новый список")
-        dialog.performScrollToNode(hasText("Название списка"))
-        val newName = "Новый список " + id.take(8)
-        compose.onNode(hasText("Название списка") and hasSetTextAction()).performTextReplacement(newName)
         click("Добавить")
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Список «$newName»: ингредиенты добавлены (2).").fetchSemanticsNodes().isNotEmpty() }
-        click("Закрыть")
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Открыть покупки").fetchSemanticsNodes().isNotEmpty() }
+        click("Открыть покупки")
+        compose.waitUntil(10000){compose.onAllNodesWithTag("shopping-products").fetchSemanticsNodes().isNotEmpty()}
+        org.junit.Assert.assertTrue(kotlinx.coroutines.runBlocking { db.shopping().snapshot(listId).any { it.title=="Соль" && title in decodeRecipeSources(it.recipeSources) } })
         kotlinx.coroutines.runBlocking {
-            val created = db.shopping().lists().first().single { it.title == newName }
-            val items = db.shopping().snapshot(created.id)
-            org.junit.Assert.assertEquals(setOf("Мука", "Соль"), items.map { it.title }.toSet())
-            org.junit.Assert.assertEquals("500", items.single { it.title == "Мука" }.quantity)
+            val tomorrow=java.time.LocalDate.now().plusDays(1).toString()
+            val separate=db.shopping().addRecipeIngredients(tomorrow,title,listOf(Ingredient(product)))
+            org.junit.Assert.assertNotEquals(listId,separate)
+            db.shopping().addIngredients(listId,listOf(Ingredient(product,"1","кг")))
+            org.junit.Assert.assertEquals(2,db.shopping().snapshot(listId).count{it.title==product})
+            org.junit.Assert.assertTrue(db.shopping().snapshot(listId).any{it.title==product && decodeRecipeSources(it.recipeSources).isEmpty()})
         }
     }
 

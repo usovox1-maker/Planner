@@ -45,14 +45,9 @@ interface NoteDao {
 }
 
 @Composable
-fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
-    val folders by remember(dao) { dao.folders() }.collectAsStateWithLifecycle(emptyList())
+fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}) {
     val notes by remember(dao) { dao.notes() }.collectAsStateWithLifecycle(emptyList())
-    var filter by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
-    var folderName by rememberSaveable { mutableStateOf("") }
-    var renameId by rememberSaveable { mutableStateOf("") }
-    var creatingFolder by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var id by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
@@ -65,20 +60,12 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         id = note?.id ?: UUID.randomUUID().toString()
         title = note?.title ?: ""
         body = note?.body ?: ""
-        folderId = if (note != null) note.folderId else filter.takeIf { it.isNotEmpty() }
+        folderId = note?.folderId
         editing = true
     }
-    LaunchedEffect(request, notes) { if (request == "note") { if (!editing) open(null); consumeAdd() } else if (request.startsWith("open:n:")) notes.firstOrNull { it.id == request.removePrefix("open:n:") }?.let { filter = it.folderId.orEmpty(); query = ""; open(it); consumeAdd() } }
+    LaunchedEffect(request, notes) { if (request == "note") { if (!editing) open(null); consumeAdd() } else if (request.startsWith("open:n:")) notes.firstOrNull { it.id == request.removePrefix("open:n:") }?.let { query = ""; open(it); consumeAdd() } }
     BackHandler(enabled = editing && !saving) { editing = false }
-    if (creatingFolder) AlertDialog(onDismissRequest = { creatingFolder = false },
-        title = { Text(if(renameId.isBlank()) "Новая папка" else "Переименовать папку") },
-        text = { OutlinedTextField(folderName, { folderName = it }, label = { Text("Название") }, trailingIcon = { VoiceInput { folderName = it } }) },
-        confirmButton = { TextButton(enabled = folderName.isNotBlank() && !saving, onClick = {
-            val folder = NoteFolder(UUID.randomUUID().toString(), folderName.trim())
-            saving = true
-            scope.launch { try { if(renameId.isBlank()) { dao.addFolder(folder); filter = folder.id } else dao.renameFolder(renameId, folderName.trim()); renameId = ""; folderName = ""; creatingFolder = false; error = false } catch (e: Exception) { error = true } finally { saving = false } }
-        }) { Text(if(renameId.isBlank()) "Создать" else "Сохранить") } },
-        dismissButton = { TextButton(onClick = { creatingFolder = false }) { Text("Отмена") } })
+    ReportEditorState(editing,onEditorState)
     var deleteTarget by remember { mutableStateOf<Note?>(null) }
     deleteTarget?.let { note -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Переместить в корзину?") }, text = { Text(note.title) }, confirmButton = { TextButton(onClick = { scope.launch { try { dao.trash(note.id, System.currentTimeMillis()); deleteTarget = null } catch (e: Exception) { error = true } } }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
     val listingScroll = rememberLazyListState()
@@ -88,14 +75,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
             item { Text("Заметки", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск заметок") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
             item { PlannerButton(enabled = !editing, onClick = { open(null) }) { Text("Новая заметка") } }
-            item { TextButton(onClick = { renameId = ""; folderName = ""; creatingFolder = true }) { Text("Новая папка") } }
-            item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все заметки") }) }
-            items(folders, key = { "folder-" + it.id }) { folder ->
-                FilterChip(filter == folder.id, { filter = folder.id }, label = { Text(folder.title) })
-                TextButton(enabled = !editing, onClick = { renameId = folder.id; folderName = folder.title; creatingFolder = true }) { Text("Переименовать папку") }; TrashButton(folder.title, !editing) { trash, now -> trash.trashNoteFolder(folder.id, now); if (filter == folder.id) filter = "" }
-            }
-            val visible = notes.filter { (filter.isEmpty() || it.folderId == filter) && (it.title.contains(query, true) || it.body.contains(query, true)) }
-            if (visible.isEmpty()) item { EmptyState("Нет заметок", "Создайте заметку или выберите другую папку.") }
+            val visible = notes.filter { SearchText.matches(query,it.title,it.body) }
             items(visible, key = { it.id }) { note ->
                 PlannerCard {
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
@@ -108,7 +88,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
                             TextButton(onClick={menu=true},enabled=!editing){Text("⋮")}
                             DropdownMenu(menu,{menu=false}){
                                 DropdownMenuItem(text={Text(if(note.pinned)"Открепить" else "Закрепить")},onClick={menu=false;scope.launch{dao.pin(note.id,!note.pinned)}})
-                                val siblings = notes.filter { (filter.isBlank() || it.folderId == note.folderId) && it.pinned == note.pinned }
+                                val siblings = notes.filter { it.pinned == note.pinned }
                                 val index=siblings.indexOf(note)
                                 listOf(-1 to "Выше",1 to "Ниже").forEach { (delta,label) ->
                                     DropdownMenuItem(text={Text(label)},enabled=query.isBlank() && index+delta in siblings.indices,onClick={
@@ -134,10 +114,8 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
             LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(body, { body = it }, trailingIcon = { VoiceInput { spoken -> body = if (body.isBlank()) spoken else body + " " + spoken } }, label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
-            item { Text("Папка"); FilterChip(folderId == null, { folderId = null }, label = { Text("Без папки") }) }
-            items(folders, key = { it.id }) { folder -> FilterChip(folderId == folder.id, { folderId = folder.id }, label = { Text(folder.title) }) }
             }
-        } else EmptyState("Редактор заметки", "Выберите заметку или создайте новую.")
+        }
     }
     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Box(Modifier.weight(1f)) { listing() }

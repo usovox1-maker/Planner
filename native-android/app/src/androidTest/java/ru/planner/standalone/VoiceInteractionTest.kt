@@ -46,6 +46,7 @@ class VoiceInteractionTest {
         val context = compose.activity
         assertEquals(PackageManager.PERMISSION_DENIED, ContextCompat.checkSelfPermission(context,android.Manifest.permission.RECORD_AUDIO))
         section(0)
+        compose.onNodeWithContentDescription("Поиск").performClick()
         microphone().performClick()
         compose.onNodeWithTag("voice-start-offline").performClick()
         fun findAllow(node:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
@@ -68,7 +69,7 @@ class VoiceInteractionTest {
         compose.onNodeWithText("Не удалось запросить доступ к микрофону.",substring=true).assertDoesNotExist()
         if(compose.onAllNodesWithText("Отмена").fetchSemanticsNodes().isNotEmpty())click("Отмена")
         else if(compose.onAllNodesWithText("Закрыть").fetchSemanticsNodes().isNotEmpty())click("Закрыть")
-        compose.onNodeWithTag("day-progress").assertExists()
+        compose.onNode(hasText("Поиск по приложению") and hasSetTextAction()).assertExists()
     }
 
     // Real ActivityResultRegistry and FragmentActivity; monitor intercepts only
@@ -79,6 +80,7 @@ class VoiceInteractionTest {
         val monitor=instrumentation.addMonitor(IntentFilter(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),Instrumentation.ActivityResult(Activity.RESULT_OK,response),true)
         try {
             section(0)
+            compose.onNodeWithContentDescription("Поиск").performClick()
             microphone().performClick()
             compose.onNodeWithTag("voice-start-system").performClick()
             compose.waitUntil(10000){monitor.hits>0}
@@ -134,7 +136,7 @@ class VoiceInteractionTest {
     }
     @Test fun speechClickAndReturnTextAcrossSections() {
         val registry = withSpeechRegistry()
-        section(0); dictate(registry,"планголос")
+        section(0); compose.onNodeWithTag("quick-add").performClick(); dictate(registry,"планголос"); click("Отмена")
         section(1); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
         section(2); dictate(registry,"заметкиголос"); click("Фильмы"); dictate(registry,"фильмголос")
         section(3); dictate(registry,"рецептголос")
@@ -148,8 +150,10 @@ class VoiceInteractionTest {
         val id=java.util.UUID.randomUUID().toString()
         kotlinx.coroutines.runBlocking { db.shopping().addList(ShoppingList(id,"А диктовка "+id.take(6))) }
         section(1)
-        // Select the new list explicitly via a search/open request isn't needed: unique test list is first by title.
-        compose.waitUntil(10000){compose.onAllNodesWithText("А диктовка",substring=true).fetchSemanticsNodes().isNotEmpty()}
+        // Select the unique test list, including when dated purchases exist.
+        val controls=if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty())"shopping-controls" else "shopping-products"
+        compose.onNodeWithTag(controls).performScrollToNode(hasText("А диктовка "+id.take(6)))
+        compose.onAllNodes(hasText("А диктовка "+id.take(6)) and hasClickAction()).onLast().performClick()
         compose.onNodeWithTag("quick-add").performClick()
         compose.runOnIdle { registry.spoken="свинина колбаса молоко 1 л говядины";registry.canceled=false;registry.failLaunch=false }
         compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
@@ -168,18 +172,19 @@ class VoiceInteractionTest {
 
     @Test fun canceledAndMissingSpeechServiceKeepPlannerOpen() {
         val registry = withSpeechRegistry()
+        compose.onNodeWithContentDescription("Поиск").performClick()
         compose.runOnIdle { registry.canceled = true }
         microphone().performClick()
         compose.onNodeWithTag("voice-start-system").performClick()
         compose.waitForIdle()
         assertEquals(1,registry.launches)
-        compose.onNodeWithTag("day-progress").assertExists()
+        compose.onNode(hasText("Поиск по приложению") and hasSetTextAction()).assertExists()
         compose.runOnIdle { registry.canceled = false; registry.failLaunch = true }
         microphone().performClick()
         compose.onNodeWithTag("voice-start-system").performClick()
         compose.onNodeWithText("Системное окно диктовки недоступно. Попробовать распознавание внутри приложения?").assertExists()
         click("Отмена")
-        compose.onNodeWithTag("day-progress").assertExists()
+        compose.onNode(hasText("Поиск по приложению") and hasSetTextAction()).assertExists()
         dictate(registry,"повторголос")
     }
 
@@ -187,6 +192,7 @@ class VoiceInteractionTest {
     @Test fun offlineVoiceUnavailableOrListeningKeepsPlannerOpen() {
         instrumentation.uiAutomation.grantRuntimePermission(compose.activity.packageName,android.Manifest.permission.RECORD_AUDIO)
         section(0)
+        compose.onNodeWithContentDescription("Поиск").performClick()
         microphone().performClick()
         compose.onNodeWithTag("voice-start-offline").performClick()
         compose.waitUntil(10000) {
@@ -195,7 +201,7 @@ class VoiceInteractionTest {
         }
         if (compose.onAllNodesWithText("Отмена").fetchSemanticsNodes().isNotEmpty()) click("Отмена")
         else if (compose.onAllNodesWithText("Закрыть").fetchSemanticsNodes().isNotEmpty()) click("Закрыть")
-        compose.onNodeWithTag("day-progress").assertExists()
+        compose.onNode(hasText("Поиск по приложению") and hasSetTextAction()).assertExists()
         assertFalse(compose.activity.isFinishing)
     }
 }

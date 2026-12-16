@@ -18,3 +18,9 @@ fun QuickAddButton(short: () -> Unit, long: () -> Unit) {
         }
     }
 }
+
+@Composable
+internal fun ReportEditorState(open:Boolean, report:(Boolean)->Unit) {
+    androidx.compose.runtime.SideEffect { report(open) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { report(false) } }
+}

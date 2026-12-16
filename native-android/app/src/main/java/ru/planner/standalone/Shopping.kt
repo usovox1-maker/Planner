@@ -28,7 +28,7 @@ import java.util.UUID
 data class ShoppingList(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "''") val day: String = "")
 
 @Entity(tableName = "shopping_items", foreignKeys = [ForeignKey(entity = ShoppingList::class, parentColumns = ["id"], childColumns = ["listId"], onDelete = ForeignKey.CASCADE)], indices = [Index("listId")])
-data class ShoppingItem(@PrimaryKey val id: String, val listId: String, val title: String, val quantity: String, val unit: String, val category: String, val bought: Boolean = false, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
+data class ShoppingItem(@PrimaryKey val id: String, val listId: String, val title: String, val quantity: String, val unit: String, val category: String, val bought: Boolean = false, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "'[]'") val recipeSources: String = "[]")
 
 @Entity(tableName = "product_categories")
 data class ProductCategory(@PrimaryKey val name: String, val category: String)
@@ -64,21 +64,34 @@ interface ShoppingDao {
         addList(list)
         addIngredients(list.id, ingredients)
     }
+    @Query("SELECT * FROM shopping_lists WHERE deletedAt = 0 AND day = :day AND title = 'Покупки' ORDER BY id LIMIT 1")
+    suspend fun dailyList(day: String): ShoppingList?
     @Transaction
-    suspend fun addIngredients(listId: String, ingredients: List<Ingredient>) {
+    suspend fun addRecipeIngredients(day:String, recipeTitle:String, ingredients:List<Ingredient>):String {
+        java.time.LocalDate.parse(day)
+        require(recipeTitle.isNotBlank())
+        val list = dailyList(day) ?: ShoppingList(UUID.randomUUID().toString(),"Покупки",day=day).also { addList(it) }
+        addIngredients(list.id, ingredients, recipeTitle.trim())
+        return list.id
+    }
+    @Transaction
+    suspend fun addIngredients(listId: String, ingredients: List<Ingredient>, recipeTitle:String = "") {
         check(activeListExists(listId)) { "Список недоступен" }
-        val existing = snapshot(listId).filterNot { it.bought }.toMutableList()
+        val existing = snapshot(listId).filter { !it.bought && (decodeRecipeSources(it.recipeSources).isEmpty() == recipeTitle.isBlank()) }.toMutableList()
         for (ingredient in ingredients) {
             val match = existing.firstNotNullOfOrNull { item ->
-                Ingredients.merge(Ingredient(item.title, item.quantity, item.unit), ingredient)?.let { item to it }
+                val original = Ingredient(item.title,item.quantity,item.unit)
+                val merged = Ingredients.merge(original,ingredient)
+                // Unquantified items can also share one shopping checkbox.
+                (merged ?: original.takeIf { recipeTitle.isNotBlank() && ProductCategories.key(item.title)==ProductCategories.key(ingredient.title) && (item.quantity.isBlank() || ingredient.quantity.isBlank()) })?.let { item to it }
             }
             if (match != null) {
-                val updated = match.first.copy(quantity = match.second.quantity)
+                val updated = match.first.copy(quantity = match.second.quantity, recipeSources = encodeRecipeSources(decodeRecipeSources(match.first.recipeSources) + listOfNotNull(recipeTitle.takeIf { it.isNotBlank() })))
                 updateItem(updated)
                 existing[existing.indexOf(match.first)] = updated
             } else {
                 val group = rememberedCategory(ProductCategories.key(ingredient.title)) ?: ProductCategories.suggest(ingredient.title)
-                val item = ShoppingItem(UUID.randomUUID().toString(), listId, ingredient.title, ingredient.quantity, ingredient.unit, group)
+                val item = ShoppingItem(UUID.randomUUID().toString(), listId, ingredient.title, ingredient.quantity, ingredient.unit, group, recipeSources=encodeRecipeSources(listOfNotNull(recipeTitle.takeIf { it.isNotBlank() })))
                 addItem(item)
                 existing.add(item)
             }
@@ -123,10 +136,10 @@ interface ShoppingDao {
 }
 
 @Composable
-fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}, wide: Boolean = false) {
+fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}, wide: Boolean = false, onEditorState:(Boolean)->Unit={}) {
     val lists by remember(dao) { dao.lists() }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable { mutableStateOf("") }
-    val current = lists.firstOrNull { it.id == selected } ?: lists.firstOrNull()
+    val current = lists.firstOrNull { it.id == selected } ?: lists.firstOrNull { it.title == "Покупки" && it.day == java.time.LocalDate.now().toString() } ?: lists.firstOrNull()
     val products by remember(current?.id) { dao.items(current?.id.orEmpty()) }.collectAsStateWithLifecycle(emptyList())
     val history by remember(dao) { dao.history() }.collectAsStateWithLifecycle(emptyList())
     val frequent = remember(history) { history.groupBy { it.name }.values.sortedByDescending { it.size }.map { it.first() }.take(8) }
@@ -162,6 +175,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var error by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    ReportEditorState(productDialog || listDialog || voiceOpen || showHistory || showSettings,onEditorState)
     DisposableEffect(activity) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -299,7 +313,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     fun LazyListScope.entries() {
         if(current!=null&&!showHistory&&!showSettings) {
             item{OutlinedTextField(productQuery,{productQuery=it},label={Text("Поиск продуктов")},trailingIcon={VoiceInput{productQuery=it}},modifier=Modifier.fillMaxWidth(),singleLine=true)}
-            val visible=products.filter{SearchText.matches(productQuery,it.title,it.category)}
+            val visible=products.filter{SearchText.matches(productQuery,it.title,it.category+" "+decodeRecipeSources(it.recipeSources).joinToString(" "))}
             val active=visible.filterNot{it.bought}
             val groupedItems=if(grouped)active.groupBy{it.category}.entries.sortedBy{groups.indexOf(it.key).let{n->if(n<0)Int.MAX_VALUE else n}}.map{it.key to it.value}else listOf("" to active)
             if(active.isEmpty())item{EmptyState("Нет активных покупок",if(storeMode)"Все продукты куплены либо список пуст." else "Добавьте продукт в выбранный список.")}
@@ -333,9 +347,19 @@ private fun ShoppingProductCard(product:ShoppingItem,storeMode:Boolean,toggle:()
         Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=2.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min=if(storeMode)64.dp else 48.dp).clickable(onClick=toggle),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                 Checkbox(product.bought,onCheckedChange=null)
-                Text(product.title,modifier=Modifier.weight(1f).padding(start=8.dp),style=if(storeMode)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
+                Text(shoppingProductLabel(product),modifier=Modifier.weight(1f).padding(start=8.dp),style=if(storeMode)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
             }
             if(!storeMode) RecordMenu(product.title,edit=edit){trash,now->trash.trashShoppingItem(product.id,now)}
         }
     }
+}
+
+internal fun decodeRecipeSources(value:String):List<String> = runCatching {
+    val array=org.json.JSONArray(value)
+    (0 until array.length()).map { array.getString(it) }.filter { it.isNotBlank() }.distinct()
+}.getOrDefault(emptyList())
+internal fun encodeRecipeSources(values:List<String>):String = org.json.JSONArray(values.distinct()).toString()
+internal fun shoppingProductLabel(product:ShoppingItem):String {
+    val sources=decodeRecipeSources(product.recipeSources)
+    return product.title + if(sources.isEmpty()) "" else sources.joinToString(", ",prefix=" (",postfix=")")
 }

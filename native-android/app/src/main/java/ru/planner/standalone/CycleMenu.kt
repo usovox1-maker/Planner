@@ -25,16 +25,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (Int) -> Unit, request: String = "", consumeAdd: () -> Unit = {}) {
+fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (Int) -> Unit, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}) {
+    var planSettingsOpen by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf(false) }
     var birthdayOpen by remember { mutableStateOf(false) }
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
     var backupOpen by remember { mutableStateOf(false) }
     var privateTrashOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(request) { if (request in listOf("birthday","show-birthdays") || request.startsWith("open:b:")) { settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; birthdayOpen=true; if(request=="show-birthdays")consumeAdd() } }
-    BackHandler(enabled = opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen) { when { privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; else -> opened=false } }
-    if (backupOpen) BackupScreen { backupOpen = false }
+    LaunchedEffect(request) { if (request in listOf("birthday","show-birthdays") || request.startsWith("open:b:")) { planSettingsOpen=false; settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; birthdayOpen=true; if(request=="show-birthdays")consumeAdd() } }
+    ReportEditorState(planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen,onEditorState)
+    BackHandler(enabled = planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen) { when { planSettingsOpen -> planSettingsOpen=false; privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; else -> opened=false } }
+    if (planSettingsOpen) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { TextButton(onClick={planSettingsOpen=false}){Text("Назад")}; Text("Настройки плана",style=MaterialTheme.typography.titleLarge); PlanPreferences() }
+    else if (backupOpen) BackupScreen { backupOpen = false }
     else if (privateTrashOpen) CycleGate({ privateTrashOpen = false }, true)
     else if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash(), { trashOpen = false }, { privateTrashOpen = true })
     else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
@@ -45,6 +48,7 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
         PlannerCard { Text("Настройки и данные",style=MaterialTheme.typography.titleMedium)
         OutlinedButton(onClick = { backupOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Резервная копия") }
         OutlinedButton(onClick = { trashOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Корзина") }
+        OutlinedButton(onClick = { planSettingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки плана") }
         OutlinedButton(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки оформления") }
         settings.order.filter { it in settings.hidden }.forEach { index ->
             OutlinedButton(onClick = { navigate(index) }, modifier = Modifier.fillMaxWidth()) { Text(AppearanceSettings.names[index]) }

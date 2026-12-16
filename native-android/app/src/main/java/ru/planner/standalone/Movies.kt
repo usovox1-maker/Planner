@@ -44,7 +44,7 @@ interface MovieDao {
 }
 
 @Composable
-fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, films: Boolean = false, chooseFilms:(Boolean)->Unit={}) {
+fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, films: Boolean = false, chooseFilms:(Boolean)->Unit={}, onEditorState:(Boolean)->Unit={}) {
     LaunchedEffect(request) { when { request=="movie" || request.startsWith("open:m:")->chooseFilms(true); request=="note" || request.startsWith("open:n:")->chooseFilms(false); request=="show-movies"->{chooseFilms(true);consumeAdd()};request=="show-notes"->{chooseFilms(false);consumeAdd()} } }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column {
@@ -55,17 +55,16 @@ fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String =
         }
         Box(Modifier.weight(1f)) {
             holder.SaveableStateProvider(films) {
-                if (films) Movies(movies, wide, request, consumeAdd) else Notes(notes, wide, request, consumeAdd)
+                if (films) Movies(movies, wide, request, consumeAdd,onEditorState) else Notes(notes, wide, request, consumeAdd,onEditorState)
             }
         }
     }
 }
 
 @Composable
-fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}) {
+fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}) {
     val movies by remember(dao) { dao.movies() }.collectAsStateWithLifecycle(emptyList())
     val statuses = listOf("Хочу посмотреть", "Смотрю", "Просмотрено")
-    var filter by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
     var id by rememberSaveable { mutableStateOf("") }
@@ -85,7 +84,6 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val prefs=remember { context.getSharedPreferences("movie_display",android.content.Context.MODE_PRIVATE) }
     var layout by rememberSaveable { mutableStateOf(prefs.getString("layout","list") ?: "list") }
     var sort by rememberSaveable { mutableStateOf(prefs.getString("sort","title") ?: "title") }
-    var genreFilter by rememberSaveable { mutableStateOf("") }
     var customGenres by rememberSaveable { mutableStateOf(prefs.getString("genres","").orEmpty()) }
     var newGenre by rememberSaveable { mutableStateOf(false) }
     var genreName by rememberSaveable { mutableStateOf("") }
@@ -112,7 +110,8 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
         poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
     }
-    LaunchedEffect(request,movies) { if (request == "movie") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:m:")) movies.firstOrNull{it.id==request.removePrefix("open:m:")}?.let{query="";filter="";genreFilter="";open(it);consumeAdd()} }
+    LaunchedEffect(request,movies) { if (request == "movie") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:m:")) movies.firstOrNull{it.id==request.removePrefix("open:m:")}?.let{query="";open(it);consumeAdd()} }
+    ReportEditorState(editing || importing,onEditorState)
     BackHandler(enabled = editing && !busy && !importing) { editing = false }
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
         title = { Text("Импорт фильма по ссылке") },
@@ -155,7 +154,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     trashTarget?.let{movie->AlertDialog(onDismissRequest={trashTarget=null},title={Text("Переместить в корзину?")},text={Text(movie.title)},confirmButton={TextButton(onClick={
         scope.launch{try{PlannerDb.get(context).trash().trashMovie(movie.id,System.currentTimeMillis());trashTarget=null}catch(e:Exception){error="Не удалось удалить фильм"}}
     }){Text("Удалить")}},dismissButton={TextButton(onClick={trashTarget=null}){Text("Отмена")}})}
-    val visible = sortMovies(movies.filter { (filter.isBlank() || it.status == filter) && (genreFilter.isBlank() || genreFilter in movieGenres(it.genre)) && SearchText.matches(query,it.title,it.genre+" "+it.description) },sort)
+    val visible = sortMovies(movies.filter { SearchText.matches(query,it.title,it.genre+" "+it.description) },sort)
     val card: @Composable (Movie,Boolean) -> Unit = { movie, gallery ->
         PlannerCard {
             val info:@Composable ()->Unit={
@@ -196,23 +195,15 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
             val columns=if(maxWidth>=800.dp)4 else if(maxWidth>=530.dp)3 else 2
             LazyColumn(state=listingScroll,modifier=Modifier.testTag("movie-list"),contentPadding=PaddingValues(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 item { Text("Фильмы",style=MaterialTheme.typography.headlineLarge) }
+                item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    listOf("list" to "Список","gallery" to "Галерея").forEach{(value,label)->FilterChip(layout==value,{layout=value;prefs.edit().putString("layout",value).apply()},label={Text(label)},modifier=Modifier.weight(1f))}
+                } }
                 item { OutlinedTextField(query,{query=it},label={Text("Поиск фильмов")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput{query=it}},singleLine=true) }
                 item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                     PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f).testTag("movie-import-link")){Text("Импорт по ссылке")}
                     OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить фильм")}
                 } }
-                item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    listOf("list" to "Список","gallery" to "Галерея").forEach{(value,label)->FilterChip(layout==value,{layout=value;prefs.edit().putString("layout",value).apply()},label={Text(label)},modifier=Modifier.weight(1f))}
-                } }
-                item { CompactChoice("Статус",filter,listOf("" to "Все фильмы")+statuses.map{it to it}){filter=it} }
-                item {
-                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Column(Modifier.weight(1f)){CompactChoice("Жанр",genreFilter,listOf("" to "Все жанры")+genreOptions.map{it to it}){genreFilter=it}}
-                        Column(Modifier.weight(1f)){CompactChoice("Сортировка",sort,listOf("title" to "По названию","rating" to "По рейтингу","year" to "По году","watched" to "По дате просмотра")){sort=it;prefs.edit().putString("sort",it).apply()}}
-                    }
-                    TextButton(onClick={newGenre=true;genreName=""}){Text("Новый жанр")}
-                }
-                if(visible.isEmpty()) item{EmptyState("Нет фильмов","Добавьте фильм или измените фильтры.")}
+                if(visible.isEmpty()) item{EmptyState("Нет фильмов","Добавьте фильм или измените запрос.")}
                 if(layout=="gallery") items(visible.chunked(columns),key={it.first().id}){row->
                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         row.forEach{movie->Box(Modifier.weight(1f)){card(movie,true)}}

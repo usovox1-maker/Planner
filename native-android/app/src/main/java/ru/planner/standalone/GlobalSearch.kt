@@ -39,7 +39,7 @@ fun GlobalSearch(tasks: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes:
         if (query.isBlank()) emptyList() else buildList {
             t.forEach { add(SearchEntry("t:"+it.id,"План",it.title,listOf(it.day,it.time,it.description).joinToString("\n"))) }
             l.forEach { add(SearchEntry("l:"+it.id,"Покупки",it.title,"Список покупок")) }
-            p.forEach { item -> add(SearchEntry("p:"+item.id,"Покупки",item.title,listOf(item.quantity,item.unit,item.category,l.find { it.id == item.listId }?.title.orEmpty()).joinToString(" "))) }
+            p.forEach { item -> add(SearchEntry("p:"+item.id,"Покупки",item.title,listOf(item.quantity,item.unit,item.category,decodeRecipeSources(item.recipeSources).joinToString(" "),l.find { it.id == item.listId }?.title.orEmpty()).joinToString(" "))) }
             n.forEach { add(SearchEntry("n:"+it.id,"Заметки",it.title,it.body)) }
             r.forEach { add(SearchEntry("r:"+it.id,"Рецепты",it.title,it.ingredients+"\n"+it.steps)) }
             m.forEach { add(SearchEntry("m:"+it.id,"Фильмы",it.title,listOf(it.year,it.genre,it.description,it.comment).joinToString("\n"))) }
