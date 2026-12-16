@@ -144,6 +144,18 @@ class NavigationTest {
         click("План")
         compose.waitUntil(10000){compose.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON == 0}
     }
+    @Test fun datedShoppingListOpensFromPlan() {
+        val id=java.util.UUID.randomUUID().toString()
+        val title="Список на дату "+id.take(5)
+        val db=PlannerDb.get(compose.activity)
+        kotlinx.coroutines.runBlocking { db.shopping().addList(ShoppingList(id,title,day=java.time.LocalDate.now().toString())) }
+        click("План")
+        compose.waitForIdle()
+        compose.onNodeWithTag("plan-tasks").performScrollToNode(hasText(title,substring=true))
+        compose.onNode(hasText(title,substring=true) and hasClickAction()).performClick()
+        compose.waitUntil(10000){compose.onAllNodesWithTag("shopping-products").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithTag("shopping-products").assertExists()
+    }
     @Test fun movieQuickAddAndViewSwitch() {
         click("Заметки")
         click("Фильмы")

@@ -23,7 +23,7 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
     private fun mediaName(name: String): Boolean = name.matches(Regex("[a-zA-Z0-9_-]{1,100}"))
     suspend fun export(uri: Uri, password: CharArray, privateAuthorized: Boolean) {
         BackupPreferences.applyPending(context, room)
-        val root = JSONObject().put("schema", 18)
+        val root = JSONObject().put("schema", 19)
         val data = JSONObject()
         val photos = linkedSetOf<MediaCleanup.Photo>()
         room.withTransaction {
@@ -176,7 +176,7 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
     }
     private suspend fun restoreSnapshot(snapshot: Snapshot, merge: Boolean, privateAuthorized: Boolean) {
         val root = snapshot.root
-        require(root.getInt("schema") in 15..18)
+        require(root.getInt("schema") in 15..19)
         val preferences = root.optJSONObject("preferences")
         if (preferences != null) BackupPreferences.validate(preferences)
         val objects = root.getJSONObject("data")
@@ -215,6 +215,7 @@ internal class PlannerBackup(private val context: Context, private val room: Pla
                             "task_series" -> { row.put("createdAt", i.toLong()); row.put("remindMinutes", 0); row.put("weekdays", 0) }
                             "notes" -> { row.put("pinned", 0); row.put("position", row.getLong("updatedAt")) }
                         }
+                        if (table == "shopping_lists" && root.getInt("schema") < 19) row.put("day", "")
                         require(row.keys().asSequence().toSet() == schema.keys)
                         val values = ContentValues()
                         for ((column, type) in schema) {

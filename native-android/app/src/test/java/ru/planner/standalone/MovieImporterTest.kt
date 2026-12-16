@@ -8,6 +8,12 @@ class MovieImporterTest {
         assertEquals("2024",movie.year)
         assertEquals("https://upload.wikimedia.org/poster.jpg",movie.poster)
     }
+    @Test fun wikiPosterSkipsIconsAndHandlesThumb() {
+        val movie=MovieImporter.parse("""<h1>Законопослушный гражданин</h1><table class="infobox"><tr><td><img src="//upload.wikimedia.org/wikipedia/commons/flag.svg"></td></tr><tr><td><img src="//upload.wikimedia.org/wikipedia/ru/thumb/a/ab/Film poster.jpg/250px-Film_poster.jpg"></td></tr><tr><th>Режиссёр</th><td>Ф. Гэри Грей</td></tr><tr><th>Год</th><td>2009</td></tr></table>""","https://ru.wikipedia.org/wiki/Test")
+        assertEquals("2009",movie.year)
+        assertTrue(movie.poster.contains("Film%20poster.jpg"))
+        assertEquals("https://upload.wikimedia.org/wikipedia/ru/a/ab/Film%20poster.jpg",MovieImporter.originalWikiImage(movie.poster))
+    }
     @Test fun nestedMovieSchema() {
         val movie=MovieImporter.parse("""<script type="application/ld+json">{"@graph":[{"mainEntity":{"@type":"https://schema.org/Movie","name":"Фильм","datePublished":"2020-01-02"}}]}</script>""","https://example.com/movie")
         assertEquals("Фильм",movie.title)

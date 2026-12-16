@@ -26,7 +26,7 @@ object Holidays {
     }
 }
 @Composable
-fun PlanCalendar(month: YearMonth, selected: LocalDate, tasks: List<Task>, people: List<Birthday>, changeMonth: (YearMonth) -> Unit, select: (LocalDate) -> Unit, privateDots:Set<LocalDate> = emptySet()) {
+fun PlanCalendar(month: YearMonth, selected: LocalDate, tasks: List<Task>, people: List<Birthday>, changeMonth: (YearMonth) -> Unit, select: (LocalDate) -> Unit, privateDots:Set<LocalDate> = emptySet(), shoppingDays:Set<String> = emptySet()) {
     val taskDays = tasks.map { it.day }.toSet()
     val birthdays = people.map { BirthdayDates.occurrence(it, month.year) }.toSet()
     Column {
@@ -50,13 +50,13 @@ fun PlanCalendar(month: YearMonth, selected: LocalDate, tasks: List<Task>, peopl
                             colors = ButtonDefaults.textButtonColors(containerColor = if (date == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, contentColor = color)) {
                             Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                                 Text(n.toString())
-                                Text((if (date.toString() in taskDays) "•" else "") + (if (date in birthdays) "◆" else "") + (if(date in privateDots) "○" else ""), style = MaterialTheme.typography.labelSmall)
+                                Text((if (date.toString() in taskDays) "•" else "") + (if (date in birthdays) "◆" else "") + (if(date in privateDots) "○" else "") + (if(date.toString() in shoppingDays) "▣" else ""), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
                 }
             }
         }
-        Text("• задачи   ◆ дни рождения", style = MaterialTheme.typography.labelSmall)
+        Text("• задачи   ◆ дни рождения   ▣ покупки", style = MaterialTheme.typography.labelSmall)
     }
 }

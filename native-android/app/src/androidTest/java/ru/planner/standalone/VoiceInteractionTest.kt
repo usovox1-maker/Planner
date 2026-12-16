@@ -151,18 +151,19 @@ class VoiceInteractionTest {
         // Select the new list explicitly via a search/open request isn't needed: unique test list is first by title.
         compose.waitUntil(10000){compose.onAllNodesWithText("А диктовка",substring=true).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithTag("quick-add").performClick()
-        compose.runOnIdle { registry.spoken="молоко два литра хлеб огурцы";registry.canceled=false;registry.failLaunch=false }
+        compose.runOnIdle { registry.spoken="свинина колбаса молоко 1 л говядины";registry.canceled=false;registry.failLaunch=false }
         compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
         compose.onNodeWithTag("voice-start-system").performClick()
         compose.waitUntil(15000){compose.onAllNodesWithText("Проверить покупки").fetchSemanticsNodes().isNotEmpty()}
         assertEquals(1,registry.launches)
-        compose.onNodeWithText("• молоко 2 л").assertExists()
-        compose.onNodeWithText("• хлеб").assertExists()
-        compose.onNodeWithText("• огурцы").assertExists()
+        compose.onNodeWithText("• молоко 1 л").assertExists()
+        compose.onNodeWithText("• свинина").assertExists()
+        compose.onNodeWithText("• колбаса").assertExists()
+        compose.onNodeWithText("• говядина").assertExists()
         click("Добавить")
-        compose.waitUntil(10000){kotlinx.coroutines.runBlocking{db.shopping().snapshot(id).size==3}}
+        compose.waitUntil(10000){kotlinx.coroutines.runBlocking{db.shopping().snapshot(id).size==4}}
         val items=kotlinx.coroutines.runBlocking{db.shopping().snapshot(id)}
-        assertEquals(setOf("Молочные продукты","Хлеб и выпечка","Овощи и фрукты"),items.map{it.category}.toSet())
+        assertEquals(setOf("Молочные продукты","Мясо и птица","Колбасные изделия"),items.map{it.category}.toSet())
     }
 
     @Test fun canceledAndMissingSpeechServiceKeepPlannerOpen() {

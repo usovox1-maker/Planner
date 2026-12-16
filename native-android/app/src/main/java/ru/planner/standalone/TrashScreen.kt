@@ -31,7 +31,7 @@ fun TrashScreen(dao: TrashDao, back: () -> Unit, openPrivate: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onClick = back) { Text("Назад") }; Text("Корзина", style = MaterialTheme.typography.headlineLarge); Text("Записи хранятся 30 дней") }
         item { TextButton(onClick = openPrivate) { Text("Защищённая корзина · Цикл") } }
-        item { Row { TextButton(enabled = visible.isNotEmpty(), onClick = { perform { dao.restore(null, null, TrashRetention.cutoff(System.currentTimeMillis())) } }) { Text("Восстановить всё") }; TextButton(enabled = visible.isNotEmpty(), onClick = { clearAll = true }) { Text("Очистить") } } }
+        item { Row { TextButton(enabled = visible.isNotEmpty(), onClick = { perform { dao.restore(null, null, TrashRetention.cutoff(System.currentTimeMillis())) } }) { Text("Восстановить всё") }; TextButton(enabled = visible.isNotEmpty(), onClick = { clearAll = true }) { Text("Очистить корзину") } } }
         if (error) item { Text("Не удалось выполнить операцию", color = MaterialTheme.colorScheme.error) }
         if (visible.isEmpty()) item { Text("Корзина пуста") }
         items(visible, key = { it.kind + ":" + it.id }) { note ->

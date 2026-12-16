@@ -26,7 +26,7 @@ object VoiceProducts {
     }
     // Recognition engines often omit punctuation. Split at known product nouns or after a complete amount,
     // never split an unknown compound name just because it contains a number.
-    private val productNoun = Regex("""(?iu)(молоко|яйца|яйцо|хлеб|батон|помидоры?|томаты?|огурцы?|огурец|картофель|картошка|морковь|лук|яблоки?|бананы?|капуста|лимоны?|груши?|чеснок|кефир|творог|сметана|йогурт|сыр|сливки|курица|говядина|свинина|фарш|рыба|рис|гречка|макароны|мука|сахар|соль|чай|кофе|сок|вода|масло)""")
+    private val productNoun = Regex("""(?iu)(молок[оа]|яйц[ао]|яиц|хлеб[а]?|батон[а]?|помидор(?:ы|ов|а)?|томат(?:ы|ов|а)?|огур(?:цы|ец|цов|ца)|картофел[ья]|картошк[аиу]|морков[ьи]|лук[а]?|яблок[оиа]?|банан(?:ы|ов|а)?|капуст[ауы]|лимон(?:ы|ов|а)?|груш[аиу]|чеснок[а]?|кефир[а]?|творог[а]?|сметан[аыу]|йогурт(?:а|ы|ов)?|сыр(?:а|ы|ов)?|слив(?:ки|ок)|куриц[аыу]|говядин[аыу]|свинин[аыу]|колбас[аыу]|сосиск[аи]|сосисок|сардельк[аи]|ветчин[аыу]|фарш[а]?|рыб[аыу]|рис[а]?|гречк[аиу]|макарон[ы]?|мук[аиу]|сахар[а]?|сол[ьи]|ча[йя]|кофе|сок[аи]?|вод[ауы]|масл[оа]|гриб(?:ы|ов|а)?|фасол[ьи]|горох[а]?|кревет(?:ки|ок)|индейк[аиу]|грудк[аиу]|бедр[оа]|пельмен[ьи]|пельменей|шампун[ьи]|мыл[оа])""")
     private val amountOnly=Regex("""^\d+(?:[.,]\d+)?\s*(?:$unit)$""",RegexOption.IGNORE_CASE)
     private val amountEnd=Regex("""\d+(?:[.,]\d+)?\s*(?:$unit)$""",RegexOption.IGNORE_CASE)
     fun parse(text: String): List<Ingredient> {
@@ -41,7 +41,7 @@ object VoiceProducts {
                 } else current=if(current.isBlank())token else "$current $token"
             }
             if(current.isNotBlank())result.add(current)
-            result.map{Ingredients.importedLine(it)}
+            result.map{Ingredients.importedLine(it).let { item -> item.copy(title=when(item.title.lowercase()) { "говядины","говядину"->"говядина";"свинины","свинину"->"свинина";"колбасы","колбасу"->"колбаса";"молока"->"молоко";else->item.title }) }}
         }
     }
 }

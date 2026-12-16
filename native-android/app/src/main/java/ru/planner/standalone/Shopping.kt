@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Entity(tableName = "shopping_lists")
-data class ShoppingList(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
+data class ShoppingList(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "''") val day: String = "")
 
 @Entity(tableName = "shopping_items", foreignKeys = [ForeignKey(entity = ShoppingList::class, parentColumns = ["id"], childColumns = ["listId"], onDelete = ForeignKey.CASCADE)], indices = [Index("listId")])
 data class ShoppingItem(@PrimaryKey val id: String, val listId: String, val title: String, val quantity: String, val unit: String, val category: String, val bought: Boolean = false, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
@@ -44,6 +44,7 @@ interface ShoppingDao {
     @Query("SELECT * FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) AND listId = :id ORDER BY bought, category, title")
     fun items(id: String): Flow<List<ShoppingItem>>
     @Insert suspend fun addList(list: ShoppingList)
+    @Query("UPDATE shopping_lists SET title = :title, day = :day WHERE id = :id AND deletedAt = 0") suspend fun updateList(id:String,title:String,day:String)
     @Query("SELECT * FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) AND listId = :id")
     suspend fun snapshot(id: String): List<ShoppingItem>
     @Query("SELECT DISTINCT category FROM shopping_items WHERE deletedAt = 0 AND listId IN (SELECT id FROM shopping_lists WHERE deletedAt = 0) ORDER BY category")
@@ -144,6 +145,8 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var listDialog by rememberSaveable { mutableStateOf(false) }
     var listTitle by rememberSaveable { mutableStateOf("") }
+    var listDate by rememberSaveable { mutableStateOf("") }
+    var listEditId by rememberSaveable { mutableStateOf("") }
     var repeatId by rememberSaveable { mutableStateOf("") }
     var addAfterList by rememberSaveable { mutableStateOf(false) }
     var productDialog by rememberSaveable { mutableStateOf(false) }
@@ -173,14 +176,14 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
         productDialog=true
     }
     fun openProduct(item: ShoppingItem? = null, listId: String = current?.id.orEmpty()) {
-        if (listId.isBlank()) { listTitle = ""; repeatId = ""; addAfterList = true; listDialog = true; return }
+        if (listId.isBlank()) { listTitle = ""; repeatId = "";listDate="";listEditId=""; addAfterList = true; listDialog = true; return }
         targetId = listId; editingId = item?.id.orEmpty()
         title=item?.title.orEmpty(); quantity=item?.quantity.orEmpty(); unit=item?.unit.orEmpty(); category=item?.category.orEmpty()
         error=""; productDialog=true
     }
     LaunchedEffect(request, lists) {
         if(request.startsWith("open:p:")) { dao.findItem(request.removePrefix("open:p:"))?.let { selected=it.listId; showHistory=false;showSettings=false;storeMode=false;openProduct(it,it.listId) };consumeAdd() }
-        else if(request.startsWith("open:l:")) { selected=request.removePrefix("open:l:");showHistory=false;showSettings=false;productQuery="";consumeAdd() }
+        else if(request.startsWith("open:l:") && lists.any{it.id==request.removePrefix("open:l:")}) { selected=request.removePrefix("open:l:");showHistory=false;showSettings=false;storeMode=false;productDialog=false;listDialog=false;voiceOpen=false;productQuery="";consumeAdd() }
         else if (request == "purchase") { storeMode = false; showHistory = false; showSettings = false; openProduct(); consumeAdd() }
     }
     BackHandler(enabled = storeMode || showHistory || showSettings) { storeMode = false; showHistory = false; showSettings = false }
@@ -194,24 +197,29 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             finally { busy = false }
         }
     }
-    if (listDialog) AlertDialog(onDismissRequest = { if (!busy) listDialog = false }, title = { Text(if (repeatId.isBlank()) "Новый список" else "Повторить список") },
-        text = { Column { OutlinedTextField(listTitle,{listTitle=it},label={Text("Название списка")},trailingIcon={VoiceInput { listTitle=it }},modifier=Modifier.fillMaxWidth()); if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error) } },
+    if (listDialog) AlertDialog(onDismissRequest = { if (!busy) listDialog = false }, title = { Text(if(listEditId.isNotBlank())"Редактировать список" else if (repeatId.isBlank()) "Новый список" else "Повторить список") },
+        text = { Column { OutlinedTextField(listTitle,{listTitle=it},label={Text("Название списка")},trailingIcon={VoiceInput { listTitle=it }},modifier=Modifier.fillMaxWidth())
+            OutlinedButton(onClick={
+                val d=runCatching{java.time.LocalDate.parse(listDate)}.getOrDefault(java.time.LocalDate.now())
+                android.app.DatePickerDialog(context,{_,y,m,dd->listDate=java.time.LocalDate.of(y,m+1,dd).toString()},d.year,d.monthValue-1,d.dayOfMonth).show()
+            },modifier=Modifier.fillMaxWidth()){Text(if(listDate.isBlank())"Выбрать дату (необязательно)" else runCatching{cycleDate(java.time.LocalDate.parse(listDate))}.getOrDefault(listDate))}
+            if(listDate.isNotBlank())TextButton(onClick={listDate=""}){Text("Без даты")}
+            if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error) } },
         confirmButton = { TextButton(enabled = !busy && listTitle.isNotBlank(),onClick = {
-            val list=ShoppingList(UUID.randomUUID().toString(),listTitle.trim())
-            execute { if(repeatId.isBlank()) dao.addList(list) else dao.repeatList(repeatId,list);selected=list.id;listDialog=false
+            val list=ShoppingList(listEditId.ifBlank{UUID.randomUUID().toString()},listTitle.trim(),day=listDate)
+            execute { if(listEditId.isNotBlank())dao.updateList(list.id,list.title,list.day) else if(repeatId.isBlank()) dao.addList(list) else dao.repeatList(repeatId,list);selected=list.id;listDialog=false;listEditId=""
                 if(addAfterList) { openProduct(listId=list.id); addAfterList=false }
             }
-        }) { Text("Создать") } }, dismissButton = { TextButton(enabled=!busy,onClick={listDialog=false;addAfterList=false}){Text("Отмена")} })
+        }) { Text(if(listEditId.isBlank())"Создать" else "Сохранить") } }, dismissButton = { TextButton(enabled=!busy,onClick={listDialog=false;addAfterList=false}){Text("Отмена")} })
     if (productDialog) AlertDialog(onDismissRequest = { if (!busy) productDialog=false }, title={Text(if(editingId.isBlank()) "Добавить продукт" else "Изменить продукт")},
         text={Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if (lists.size > 1 && editingId.isBlank()) {
                 var choose by remember { mutableStateOf(false) }
-                Box { TextButton(onClick={choose=true}) { Text("Список: "+lists.firstOrNull{it.id==targetId}?.title.orEmpty()) }; DropdownMenu(choose,{choose=false}) { lists.forEach { list -> DropdownMenuItem(text={Text(list.title)},onClick={targetId=list.id;choose=false}) } } }
+                Box { TextButton(onClick={choose=true}) { Text("Список: "+lists.firstOrNull{it.id==targetId}?.title.orEmpty()) }; DropdownMenu(choose,{choose=false}) { lists.forEach { list -> DropdownMenuItem(text={Text(listLabel(list))},onClick={targetId=list.id;choose=false}) } } }
             }
             OutlinedTextField(title,{title=it},label={Text("Продукт")},modifier=Modifier.fillMaxWidth(),trailingIcon={Box(Modifier.testTag("shopping-product-mic")) { VoiceInput { if(editingId.isBlank())showVoicePreview(it)else title=it } }})
             if (editingId.isBlank()) Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) { Box(Modifier.testTag("shopping-bulk-mic")){VoiceInput(::showVoicePreview)}; Text("Продиктовать несколько покупок") }
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(quantity,{quantity=it},label={Text("Количество")},modifier=Modifier.weight(1f));OutlinedTextField(unit,{unit=it},label={Text("Единица")},modifier=Modifier.weight(1f))}
-            OutlinedTextField(category,{category=it},label={Text("Группа (автоматически)")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { category=it }})
+            OutlinedTextField(category,{category=it},label={Text("Категория (авто)")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput { category=it }})
             if (editingId.isBlank() && frequent.isNotEmpty()) { Text("Частые продукты",style=MaterialTheme.typography.titleSmall);frequent.take(4).forEach { e -> TextButton(onClick={title=e.title;quantity=e.quantity;unit=e.unit;category=e.category}){Text(e.title)} } }
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
         }},
@@ -225,7 +233,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             }
         }){Text("Сохранить")}},dismissButton={TextButton(enabled=!busy,onClick={productDialog=false}){Text("Отмена")}})
     if(voiceOpen) AlertDialog(onDismissRequest={if(!busy)cancelVoicePreview()},title={Text("Проверить покупки")},text={Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("Проверьте распознанные продукты. При необходимости добавьте разделители или исправьте количество.")
+        Text("Проверьте отдельные продукты. При необходимости добавьте запятую или новую строку.")
         OutlinedTextField(voicePreview,{voicePreview=it},modifier=Modifier.fillMaxWidth())
         val entries=VoiceProducts.parse(voicePreview)
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
@@ -241,16 +249,16 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     }){Text("Добавить")}},dismissButton={TextButton(enabled=!busy,onClick={cancelVoicePreview()}){Text("Отмена")}})
     if(confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить историю покупок?")},text={Text("Сами списки останутся без изменений.")},confirmButton={TextButton(enabled=!busy,onClick={execute{dao.clearHistory();confirmClear=false}}){Text("Очистить")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Отмена")}})
     fun LazyListScope.controls() {
-        item { PlannerCard {
+        item { OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text(if(storeMode) "Режим магазина" else "Покупки",style=MaterialTheme.typography.titleLarge)
             if(current!=null) {
                 if(storeMode) Text(current.title,style=MaterialTheme.typography.titleMedium)
                 else {
                     var chooseList by remember { mutableStateOf(false) }
                     Box {
-                        OutlinedButton(onClick={chooseList=true},modifier=Modifier.fillMaxWidth()){Text(current.title+"  ▾")}
+                        OutlinedButton(onClick={chooseList=true},modifier=Modifier.fillMaxWidth()){Text(listLabel(current)+"  ▾")}
                         DropdownMenu(chooseList,{chooseList=false}) {
-                            lists.forEach{ list -> DropdownMenuItem(text={Text(list.title)},onClick={selected=list.id;productQuery="";chooseList=false}) }
+                            lists.forEach{ list -> DropdownMenuItem(text={Text(listLabel(list))},onClick={selected=list.id;productQuery="";chooseList=false}) }
                         }
                     }
                 }
@@ -260,10 +268,10 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
                 if(!storeMode)PlannerButton(onClick={openProduct()},modifier=Modifier.fillMaxWidth()){Text("Добавить продукт")}
             } else Text("Создайте первый список покупок.")
             if(!storeMode) {
-                OutlinedButton(onClick={listTitle="";repeatId="";addAfterList=false;listDialog=true},modifier=Modifier.fillMaxWidth()){Text("Новый список")}
+                OutlinedButton(onClick={listTitle="";repeatId="";listDate="";listEditId="";addAfterList=false;listDialog=true},modifier=Modifier.fillMaxWidth()){Text("Новый список")}
                 Row { TextButton(onClick={showSettings=!showSettings;showHistory=false}){Text("Группы")}; TextButton(onClick={showHistory=!showHistory;showSettings=false}){Text("История")} }
             }
-        } }
+        } } }
         if(!storeMode && showSettings) {
             item { PlannerCard{Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Группировать продукты",Modifier.weight(1f));Switch(grouped,{grouped=it;prefs.edit().putBoolean("grouped",it).apply()})}} }
             items(groups,key={"group-order:"+it}){group->PlannerCard { Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){ Text(group,Modifier.weight(1f)); val n=groups.indexOf(group)
@@ -281,9 +289,10 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             item{Text("Списки",style=MaterialTheme.typography.titleMedium)}
             items(lists,key={"list:"+it.id}) { list ->
                 PlannerCard { Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                    FilterChip(current?.id==list.id,{selected=list.id;productQuery=""},label={Text(list.title)},modifier=Modifier.weight(1f))
-                    TextButton(onClick={repeatId=list.id;listTitle=list.title+" (копия)";addAfterList=false;listDialog=true}){Text("Повторить")}
-                }; TrashButton(list.title){trash,now->trash.trashShoppingList(list.id,now);if(selected==list.id)selected=""} }
+                    FilterChip(current?.id==list.id,{selected=list.id;productQuery=""},label={Text(listLabel(list))},modifier=Modifier.weight(1f))
+                    RecordMenu(list.title,edit={listEditId=list.id;repeatId="";listTitle=list.title;listDate=list.day;addAfterList=false;listDialog=true},
+                        repeat={listEditId="";repeatId=list.id;listTitle=list.title+" (копия)";listDate="";addAfterList=false;listDialog=true}){trash,now->trash.trashShoppingList(list.id,now);if(selected==list.id)selected=""}
+                } }
             }
         }
     }
@@ -296,13 +305,11 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             if(active.isEmpty())item{EmptyState("Нет активных покупок",if(storeMode)"Все продукты куплены либо список пуст." else "Добавьте продукт в выбранный список.")}
             groupedItems.forEach{(group,entries)->
                 if(grouped)item{TextButton(onClick={collapsed=ArrayList(if(group in collapsed)collapsed.filterNot{it==group}else collapsed+group)}){Text((if(group in collapsed)"▸ " else "▾ ")+group)}}
-                if(!grouped||group !in collapsed)items(entries,key={it.id}){p->PlannerCard{
-                    ProductRow(p,storeMode){execute{dao.setBought(p.id,true)}}
-                    if(!storeMode)Row { TextButton(onClick={openProduct(p)}){Text("Изменить")};TrashButton(p.title){trash,now->trash.trashShoppingItem(p.id,now)} }
-                }}
+                if(!grouped||group !in collapsed)items(entries,key={it.id}){p->ShoppingProductCard(p,storeMode,{execute{dao.setBought(p.id,true)}},{openProduct(p)})}
             }
-            item{Text("Купленные",style=MaterialTheme.typography.titleMedium)}
-            items(visible.filter{it.bought},key={it.id}){p->PlannerCard{ProductRow(p,storeMode){execute{dao.setBought(p.id,false)}};if(!storeMode)TrashButton(p.title){trash,now->trash.trashShoppingItem(p.id,now)}}}
+            val bought=visible.filter{it.bought}
+            if(bought.isNotEmpty())item{Text("Купленные",style=MaterialTheme.typography.titleMedium)}
+            items(bought,key={it.id}){p->ShoppingProductCard(p,storeMode,{execute{dao.setBought(p.id,false)}},{openProduct(p)})}
         }
         if(error.isNotBlank())item{Text(error,color=MaterialTheme.colorScheme.error)}
     }
@@ -319,13 +326,16 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     }
 }
 
+internal fun listLabel(list:ShoppingList):String = list.title + if(list.day.isBlank()) "" else " · "+runCatching{java.time.LocalDate.parse(list.day).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.getOrDefault(list.day)
 @Composable
-private fun ProductRow(product:ShoppingItem,storeMode:Boolean,toggle:()->Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min=if(storeMode)64.dp else 48.dp).clickable(onClick=toggle),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-        Checkbox(product.bought,onCheckedChange=null)
-        Column(Modifier.padding(start=12.dp).weight(1f)) {
-            Text(product.title,style=if(storeMode)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
-            Text(listOf(product.quantity,product.unit).filter{it.isNotBlank()}.joinToString(" "))
+private fun ShoppingProductCard(product:ShoppingItem,storeMode:Boolean,toggle:()->Unit,edit:()->Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=2.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min=if(storeMode)64.dp else 48.dp).clickable(onClick=toggle),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(product.bought,onCheckedChange=null)
+                Text(product.title,modifier=Modifier.weight(1f).padding(start=8.dp),style=if(storeMode)MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge)
+            }
+            if(!storeMode) RecordMenu(product.title,edit=edit){trash,now->trash.trashShoppingItem(product.id,now)}
         }
     }
 }

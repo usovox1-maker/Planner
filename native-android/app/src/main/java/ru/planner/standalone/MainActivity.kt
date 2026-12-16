@@ -179,7 +179,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     request = "open:" + entry.id
                 }
                 else sectionState.SaveableStateProvider(selected) {
-                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, request, consumeAdd, { addMenu = true },cycleDots)
+                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, request, consumeAdd, { addMenu = true },cycleDots,shopping){ id->selected=1;request="open:l:"+id }
                     else if (selected == 1) Shopping(shopping, request, consumeAdd, contentWide)
                     else if (selected == 2) NotesHome(notes, movies, contentWide, request, consumeAdd, filmsSelected, { filmsSelected = it })
                     else if (selected == 3) Recipes(recipes, shopping, contentWide, sharedUrl, consumeShare, request, consumeAdd)
@@ -195,7 +195,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWide: Boolean, request: String, consumeAdd: () -> Unit, addMenu: () -> Unit, cycleDots:Set<LocalDate>) {
+private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWide: Boolean, request: String, consumeAdd: () -> Unit, addMenu: () -> Unit, cycleDots:Set<LocalDate>, shopping:ShoppingDao, openShopping:(String)->Unit) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var initialTime by rememberSaveable { mutableStateOf("") }
@@ -227,9 +227,11 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     val selectedDate=LocalDate.parse(day)
     val weekStart=selectedDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
     val weekTasks by remember(weekStart) { dao.observeRange(weekStart.toString(),weekStart.plusDays(6).toString()) }.collectAsStateWithLifecycle(emptyList())
+    val datedLists by remember(shopping){shopping.lists()}.collectAsStateWithLifecycle(emptyList())
+    val periodLists=datedLists.filter{it.day.isNotBlank() && when(mode){"week"->it.day in weekStart.toString()..weekStart.plusDays(6).toString();"month"->it.day.startsWith(displayed.toString());else->it.day==day}}
     val periodTasks=when(mode){"week"->weekTasks;"month"->monthTasks;else->tasks}
     val calendar: @Composable () -> Unit = {
-        PlanCalendar(displayed, selectedDate, monthTasks, people, { month = it.toString(); day=it.atDay(1).toString() }, { day = it.toString(); selectMode("day") },cycleDots)
+        PlanCalendar(displayed, selectedDate, monthTasks, people, { month = it.toString(); day=it.atDay(1).toString() }, { day = it.toString(); selectMode("day") },cycleDots,datedLists.map{it.day}.filter{it.isNotBlank()}.toSet())
     }
     fun sorted(entries:List<Task>) = when(sort) {
         "time" -> entries.sortedWith(compareBy<Task>{it.time.ifBlank{"99:99"}}.thenBy{it.createdAt})
@@ -357,6 +359,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     val list: @Composable () -> Unit = {
         LazyColumn(modifier=Modifier.testTag("plan-tasks"), state = planScroll, contentPadding = PaddingValues(top = 8.dp, bottom = 84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "header") { header() }
+            if(periodLists.isNotEmpty()) item("dated-shopping"){PlannerCard{Text("Покупки",style=MaterialTheme.typography.titleMedium);periodLists.sortedBy{it.day}.forEach{list->TextButton(onClick={openShopping(list.id)}){Text(listLabel(list))}}}}
             fun matches(t:Task)=SearchText.matches(taskQuery,t.title,t.description)&&(priorityFilter == -1 || t.priority==priorityFilter)
             if(mode=="month") item("calendar"){PlannerCard{calendar()}; Text("Нажмите на дату, чтобы открыть дела этого дня.")}
             if(mode=="month") {

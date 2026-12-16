@@ -8,6 +8,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -90,6 +92,17 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     val genreOptions=(movies.flatMap{movieGenres(it.genre)}+movieGenres(customGenres)).distinct().sorted()
     var trashTarget by remember { mutableStateOf<Movie?>(null) }
     var poster by rememberSaveable { mutableStateOf("") }
+    val posterPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null){
+            busy=true
+            scope.launch {
+                try {
+                    poster=withContext(Dispatchers.IO){saveMoviePoster(context,uri)}
+                    error=""
+                } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){error="Не удалось сохранить постер (до 20 МБ)"} finally{busy=false}
+            }
+        }
+    }
     var importing by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable { mutableStateOf("") }
     fun open(movie: Movie?) {
@@ -120,7 +133,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                         if (movies.any { it.title.equals(result.title, true) && it.year.isNotBlank() && it.year == result.year }) {
                             error = "Фильм с таким названием и годом уже есть"
                         } else {
-                            val local = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.poster, "movie_posters", address) }.getOrDefault("") }
+                            val local = withContext(Dispatchers.IO) { runCatching { RecipeImporter.savePhoto(context, result.poster, "movie_posters", address) }.getOrElse { MovieImporter.originalWikiImage(result.poster)?.let { original -> runCatching { RecipeImporter.savePhoto(context, original,"movie_posters",address) }.getOrDefault("") }.orEmpty() } }
                             open(null)
                             title = result.title; year = result.year; genre = result.genre; description = result.description; source = address; poster = local
                             importing = false
@@ -220,7 +233,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
-            item { MoviePoster(poster) }
+            item { MoviePoster(poster); OutlinedButton(enabled=!busy,onClick={posterPicker.launch("image/*")},modifier=Modifier.fillMaxWidth()){Text(if(poster.isBlank())"Выбрать постер из галереи" else "Заменить постер из галереи")} }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанры через запятую") }, trailingIcon = { VoiceInput { genre = it } }); if(genreOptions.isNotEmpty()) CompactChoice("Добавить жанр","",listOf("" to "Выбрать")+genreOptions.map{it to it}){if(it.isNotBlank())genre=(movieGenres(genre)+it).distinct().joinToString(", ")};TextButton(onClick={newGenre=true;genreName=""}){Text("Новый жанр")} }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, trailingIcon = { VoiceInput { description = it } }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
@@ -257,4 +270,21 @@ internal fun sortMovies(movies:List<Movie>,sort:String):List<Movie> = when(sort)
     "year"->movies.sortedWith(compareByDescending<Movie>{it.year.toIntOrNull()?:0}.thenBy{it.title})
     "watched"->movies.sortedWith(compareByDescending<Movie>{it.watchedAt}.thenBy{it.title})
     else->movies.sortedBy{it.title.lowercase()}
+}
+
+internal fun saveMoviePoster(context:android.content.Context,uri:android.net.Uri):String {
+    val dir=File(context.filesDir,"movie_posters").apply{mkdirs()}
+    val file=File(dir,UUID.randomUUID().toString())
+    try {
+        requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            file.outputStream().use { out ->
+                val buffer=ByteArray(8192);var count=0L
+                while(true){val n=input.read(buffer);if(n<0)break;count+=n;require(count<=20L*1024*1024);out.write(buffer,0,n)}
+            }
+        }
+        val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeFile(file.path,options)
+        require(options.outWidth>0&&options.outHeight>0)
+        return file.name
+    }catch(e:Exception){file.delete();throw e}
 }

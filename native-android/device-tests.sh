@@ -29,7 +29,12 @@ for scale in 0.5 0.75 1.0 1.25 1.5; do
     adb shell settings put system font_scale "$scale"
     for mode in no yes; do
         adb shell cmd uimode night "$mode"
-        sleep 2
+        # Wait for the activity to render after configuration recreation, not a fixed blank launch frame.
+        for attempt in $(seq 1 12); do
+            adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
+            if adb shell cat /sdcard/planner-window.xml 2>/dev/null | grep -q 'Планировщик'; then break; fi
+            sleep 1
+        done
         adb exec-out screencap -p > "screenshots/$1-$scale-$mode.png"
     done
 done

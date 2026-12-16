@@ -33,7 +33,7 @@ object MovieImporter {
     private fun year(v: String) = Regex("""\b(?:18|19|20)\d{2}\b""").find(v)?.value.orEmpty()
     private fun absolute(source: String, image: String): String {
         if(image.isBlank())return ""
-        return runCatching { URI(source).resolve(image).toString().replaceFirst(Regex("^http://",RegexOption.IGNORE_CASE),"https://") }.getOrDefault("").takeIf{it.startsWith("https://")}.orEmpty()
+        return runCatching { URI(source).resolve(image.trim().replace(" ","%20")).toASCIIString().replaceFirst(Regex("^http://",RegexOption.IGNORE_CASE),"https://") }.getOrDefault("").takeIf{it.startsWith("https://")}.orEmpty()
     }
     fun parse(html: String, source: String): ImportedMovie {
         val doc = Jsoup.parse(html,source)
@@ -68,12 +68,21 @@ object MovieImporter {
                 val title=doc.selectFirst("h1")?.text().orEmpty().ifBlank{box.selectFirst("th.infobox-above, th.summary")?.text().orEmpty()}.ifBlank{doc.selectFirst("meta[property=og:title]")?.attr("content")?.substringBefore(" - Wikipedia").orEmpty()}
                 require(title.isNotBlank())
                 val description=doc.select(".mw-parser-output > p, section > p").map{it.text()}.firstOrNull{it.length>=80}.orEmpty()
-                val poster=box.selectFirst("img")?.attr("src").orEmpty().ifBlank{ogImage}
+                val poster=box.select("img").firstOrNull { image ->
+                    val src=image.attr("data-src").ifBlank{image.attr("src")}
+                    (src.contains("upload.wikimedia.org") || src.contains("/wikipedia/")) &&
+                        !src.contains(".svg",true) && !image.attr("class").contains("icon",true)
+                }?.let { image -> image.attr("data-src").ifBlank{image.attr("src")} }.orEmpty().ifBlank{ogImage}
                 return ImportedMovie(title,year(row("release date","год","премьера","дата выхода")),row("genre","жанр"),description,absolute(source,poster))
             }
         }
         error("На странице нет достоверных данных фильма. Возможно, сайт требует входа или блокирует автоматический доступ.")
     }
+    internal fun originalWikiImage(url:String):String? = runCatching {
+        val uri=URI(url)
+        if(uri.host!="upload.wikimedia.org" || !uri.rawPath.contains("/thumb/")) null
+        else URI(uri.scheme+"://"+uri.rawAuthority+uri.rawPath.replaceFirst("/thumb/","/").substringBeforeLast('/')).toASCIIString()
+    }.getOrNull()
     fun fetch(url: String): ImportedMovie {
         val source=SharedRecipeLink.extract(url) ?: error("Вставьте действительную ссылку")
         val page = RecipeImporter.load(source, 8 * 1024 * 1024)

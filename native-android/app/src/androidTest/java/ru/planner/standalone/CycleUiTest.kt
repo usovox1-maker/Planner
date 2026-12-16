@@ -38,9 +38,9 @@ class CycleUiTest {
             assertEquals(CycleOptions(),vault.options())
             compose.onNodeWithContentDescription(cycleDate(today)).performScrollTo().performClick()
             compose.onNodeWithText("Запись за день").assertExists()
-            compose.onNode(hasText("Средняя") and hasClickAction()).performScrollTo().performClick()
-            compose.onNode(hasText("Сохранить день") and hasClickAction()).performScrollTo().performClick()
-            compose.waitUntil(10000){vault.read().any{it.date==today.toString()&&it.bleeding=="Средняя"}}
+            compose.onNodeWithText("Средняя").assertDoesNotExist()
+            compose.onNode(hasText("Первый день месячных",substring=true) and hasClickAction()).performScrollTo().performClick()
+            compose.waitUntil(10000){vault.read().count{it.date>=today.toString()&&it.bleeding!="Нет"}==6}
             compose.onNode(hasText("Закрыть раздел") and hasClickAction()).performScrollTo().performClick()
             compose.onNodeWithText("Цикл · защищённый раздел").assertExists()
         } finally { security.resetPinAndData(pin){vault.clearAll()} }

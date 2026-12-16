@@ -66,9 +66,8 @@ internal class CycleVault(context: Context) {
     fun savePeriod(start: LocalDate, duration: Int) = synchronized(lock) {
         val all=readAll()
         val days=(0 until duration.coerceIn(1,14)).map{start.plusDays(it.toLong()).toString()}.toSet()
-        require(all.none{it.date in days && it.deletedAt>0}) { "Restore or remove trashed dates first" }
         val records=all.associateBy{it.date}
-        val added=days.map{d->records[d]?.let{it.copy(bleeding=if(it.bleeding=="Нет")"Средняя" else it.bleeding)} ?: CycleEntry(d,"Средняя","","")}
+        val added=days.map{d->records[d]?.let{it.copy(bleeding=if(it.bleeding=="Нет")"Средняя" else it.bleeding,deletedAt=0)} ?: CycleEntry(d,"Средняя","","")}
         write(all.filterNot{it.date in days}+added);removeLegacyAfterCommit()
     }
     fun trashed(now: Long): List<CycleEntry> = synchronized(lock) {
@@ -83,6 +82,7 @@ internal class CycleVault(context: Context) {
     fun restore(date: String, now: Long) = synchronized(lock) {
         write(readAll().map { if (it.date == date && it.deletedAt > 0 && it.deletedAt > TrashRetention.cutoff(now)) it.copy(deletedAt = 0) else it })
     }
+    fun purgeAll() = synchronized(lock) { write(readAll().filter { it.deletedAt == 0L }); removeLegacyAfterCommit() }
     fun purge(date: String) = synchronized(lock) {
         write(readAll().filterNot { it.date == date && it.deletedAt > 0 })
     }
@@ -153,7 +153,6 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
     var editorOpen by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(java.time.YearMonth.now()) }
-    var bleeding by remember { mutableStateOf("Нет") }
     var trashOpen by remember { mutableStateOf(trashInitiallyOpen) }
     var trashEntries by remember { mutableStateOf(emptyList<CycleEntry>()) }
     var confirmPurge by remember { mutableStateOf<String?>(null) }
@@ -163,8 +162,6 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
     fun select(day: LocalDate, records: List<CycleEntry>) {
         date = day
         month = java.time.YearMonth.from(day)
-        val entry = records.firstOrNull { it.date == day.toString() }
-        bleeding = entry?.bleeding ?: "Нет"
     }
     LaunchedEffect(vault) {
         try { entries = withContext(Dispatchers.IO) { vault.trashed(System.currentTimeMillis()); vault.read() }; options = withContext(Dispatchers.IO) { vault.options() }; select(date, entries); ready = true }
@@ -188,6 +185,7 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
         }
         LazyColumn(modifier.fillMaxWidth()) {
             item { TextButton(enabled = !busy, onClick = { trashOpen = false }) { Text("Назад") }; Text("Защищённая корзина · Цикл") }
+            if (trashEntries.isNotEmpty()) item { OutlinedButton(enabled=!busy,onClick={confirmPurge="*"}){Text("Очистить корзину")} }
             if (trashEntries.isEmpty()) item { Text("Корзина пуста") }
             items(trashEntries, key = { it.date }) { entry ->
                 Text(entry.date + " · Осталось дней: " + TrashRetention.remaining(entry.deletedAt, System.currentTimeMillis()))
@@ -199,8 +197,8 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
             if (error.isNotBlank()) item { Text(error, color = MaterialTheme.colorScheme.error) }
         }
         confirmPurge?.let { target ->
-            AlertDialog(onDismissRequest = { confirmPurge = null }, title = { Text("Удалить навсегда?") }, text = { Text(target) },
-                confirmButton = { TextButton(onClick = { confirmPurge = null; change { vault.purge(target) } }) { Text("Удалить") } },
+            AlertDialog(onDismissRequest = { confirmPurge = null }, title = { Text("Удалить навсегда?") }, text = { Text(if(target=="*") "Все удалённые записи цикла будут удалены навсегда." else target) },
+                confirmButton = { TextButton(onClick = { confirmPurge = null; change { if(target=="*") vault.purgeAll() else vault.purge(target) } }) { Text("Удалить") } },
                 dismissButton = { TextButton(onClick = { confirmPurge = null }) { Text("Отмена") } })
         }
         return
@@ -260,32 +258,15 @@ fun CycleRecords(modifier: Modifier = Modifier, trashInitiallyOpen: Boolean = fa
                 OutlinedButton(enabled = ready && !busy, onClick = { select(date.plusDays(1), entries) }) { Text("›") }
             }
         }
-        run { Text("Менструация", style = MaterialTheme.typography.titleMedium) }
-        listOf("Нет", "Слабая", "Средняя", "Обильная").forEach { value ->
-            FilterChip(bleeding == value, { bleeding = value }, enabled = ready && !busy, label = { Text(value) })
-        }
         PlannerButton(enabled=ready&&!busy&&!date.isAfter(today),onClick={
             busy=true
             scope.launch {
                 try { entries=withContext(Dispatchers.IO){vault.savePeriod(date,estimate.duration);vault.read()}; select(date,entries);editorOpen=false;error="" }
-                catch(e:Exception){error="Не удалось отметить месячные. Проверьте защищённую корзину."}
+                catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){android.util.Log.w("PlannerCycle","Save period failed: "+e.javaClass.simpleName);error="Не удалось сохранить запись. Попробуйте снова; не сбрасывайте PIN и данные."}
                 finally{busy=false}
             }
         },modifier=Modifier.fillMaxWidth()){Text("Первый день месячных · заполнить ${estimate.duration} дн.")}
-        run {
-            PlannerButton(enabled = ready && !busy, onClick = {
-                val previous=entries.firstOrNull{it.date==date.toString()}; val entry = CycleEntry(date.toString(), bleeding, previous?.symptoms.orEmpty(), previous?.note.orEmpty())
-                busy = true
-                scope.launch {
-                    try {
-                        entries = withContext(Dispatchers.IO) { vault.save(entry); vault.read() }
-                        error = ""; editorOpen=false
-                    } catch (e: Exception) { error = "Не удалось сохранить запись" }
-                    finally { busy = false }
-                }
-            }) { Text("Сохранить день") }
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        }
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         run {
             TextButton(enabled = ready && !busy, onClick = { editorOpen=false;trashOpen = true }) { Text("Защищённая корзина") }
             if (entries.any { it.date == date.toString() }) TextButton(enabled = ready && !busy, onClick = {

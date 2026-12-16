@@ -48,6 +48,7 @@ interface RecipeDao {
     @Query("SELECT * FROM recipe_groups WHERE deletedAt = 0 ORDER BY title")
     fun groups(): Flow<List<RecipeGroup>>
     @Insert suspend fun addGroup(group: RecipeGroup)
+    @Query("UPDATE recipe_groups SET title = :title WHERE id = :id AND deletedAt = 0") suspend fun renameGroup(id:String,title:String)
     @Upsert suspend fun save(recipe: Recipe)
 }
 
@@ -125,6 +126,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var filter by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var groupName by rememberSaveable { mutableStateOf("") }
+    var groupEditId by rememberSaveable { mutableStateOf("") }
     var newGroup by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var id by rememberSaveable { mutableStateOf("") }
@@ -300,13 +302,13 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     if (message.isNotBlank()) AlertDialog(onDismissRequest = { message = "" },
         title = { Text("Готово") }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { message = "" }) { Text("Закрыть") } })
-    if (newGroup) AlertDialog(onDismissRequest = { newGroup = false }, title = { Text("Новая группа") },
+    if (newGroup) AlertDialog(onDismissRequest = { newGroup = false }, title = { Text(if(groupEditId.isBlank())"Новая группа" else "Редактировать группу") },
         text = { OutlinedTextField(groupName, { groupName = it }, label = { Text("Название") }, trailingIcon = { VoiceInput { groupName = it } }) },
         confirmButton = { TextButton(enabled = groupName.isNotBlank() && !busy, onClick = {
-            val group = RecipeGroup(UUID.randomUUID().toString(), groupName.trim())
+            val group = RecipeGroup(groupEditId.ifBlank{UUID.randomUUID().toString()}, groupName.trim())
             busy = true
-            scope.launch { try { dao.addGroup(group); filter = group.id; newGroup = false; groupName = "" } catch (e: Exception) { error = "Не удалось создать группу" } finally { busy = false } }
-        }) { Text("Создать") } },
+            scope.launch { try { if(groupEditId.isBlank())dao.addGroup(group) else dao.renameGroup(group.id,group.title); filter = group.id; newGroup = false; groupName = "";groupEditId="" } catch (e: Exception) { error = "Не удалось создать группу" } finally { busy = false } }
+        }) { Text(if(groupEditId.isBlank())"Создать" else "Сохранить") } },
         dismissButton = { TextButton(onClick = { newGroup = false }) { Text("Отмена") } })
     val listingScroll = rememberLazyListState()
     val editorScroll = rememberLazyListState()
@@ -318,10 +320,13 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 Text("Добавление рецепта", style = MaterialTheme.typography.titleMedium)
                 PlannerButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Импорт по ссылке") }
                 OutlinedButton(enabled = !editing && !busy, onClick = { open(null) }, modifier = Modifier.fillMaxWidth()) { Text("Новый рецепт вручную") }
-                TextButton(enabled = !busy, onClick = { newGroup = true }) { Text("Новая группа") }
+                TextButton(enabled = !busy, onClick = { groupEditId="";groupName="";newGroup = true }) { Text("Новая группа") }
             } }
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все рецепты") }) }
-            items(groups, key = { "group-" + it.id }) { group -> FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) }); TrashButton(group.title, !editing) { trash, now -> trash.trashRecipeGroup(group.id, now); if (filter == group.id) filter = "" } }
+            items(groups, key = { "group-" + it.id }) { group -> Row(verticalAlignment=Alignment.CenterVertically) {
+                FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) },modifier=Modifier.weight(1f))
+                RecordMenu(group.title,!editing,{groupEditId=group.id;groupName=group.title;newGroup=true}){trash,now->trash.trashRecipeGroup(group.id,now);if(filter==group.id)filter=""}
+            } }
             val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
             if (visible.isEmpty()) item { EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.") }
             items(visible, key = { it.id }) { recipe ->
@@ -341,13 +346,13 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                             val details = listOf(recipe.servings, recipe.duration).filter { it.isNotBlank() }.joinToString(" · ")
                             if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
                         }
+                        RecordMenu(recipe.title,!editing,{open(recipe)}){trash,now->trash.trashRecipe(recipe.id,now)}
                     }
                 }
                 OutlinedButton(enabled = !editing && !busy && Ingredients.parse(recipe.ingredients).isNotEmpty(),
                     onClick = { startTransfer(recipe.ingredients) }, modifier = Modifier.fillMaxWidth().testTag("recipe-transfer-" + recipe.id)) {
                     Text("Ингредиенты в покупки")
                 }
-                TrashButton(recipe.title, !editing) { trash, now -> trash.trashRecipe(recipe.id, now) }
             }
             if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
         }
@@ -357,11 +362,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         error = "Такой рецепт уже существует"
                         return
                     }
-                    val savedPhotos = org.json.JSONObject().apply {
-                        val current = org.json.JSONObject(stepPhotos)
-                        steps.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinct().forEach { step -> if (current.has(step)) put(step, current.getString(step)) }
-                    }
-                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim(), stepPhotos = savedPhotos.toString())
+                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim(), stepPhotos = stepPhotos)
                     busy = true
                     scope.launch { try { dao.save(recipe); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить рецепт" } finally { busy = false } }
     }
@@ -390,19 +391,6 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { OutlinedTextField(ingredients, { ingredients = it }, trailingIcon = { VoiceInput { spoken -> ingredients = if (ingredients.isBlank()) spoken else ingredients + " " + spoken } }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
             item { Text("Например: Мука; 500; г") }
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
-            items(steps.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinct().toList(), key = { "step:" + it }) { step ->
-                Text(step, style = MaterialTheme.typography.labelMedium)
-                val name = org.json.JSONObject(stepPhotos).optString(step)
-                var stepBitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
-                LaunchedEffect(name) {
-                    stepBitmap = withContext(Dispatchers.IO) {
-                        if (name.isBlank()) null else BitmapFactory.decodeFile(File(File(context.filesDir, "recipe_photos"), name).path, BitmapFactory.Options().apply { inSampleSize = 4 })
-                    }
-                }
-                stepBitmap?.let { Image(it.asImageBitmap(), contentDescription = "Фото шага", modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) }
-                TextButton(enabled = !busy, onClick = { selectedStep = step; picker.launch("image/*") }) { Text("Фото шага") }
-                if (name.isNotBlank()) TextButton(enabled = !busy, onClick = { stepPhotos = org.json.JSONObject(stepPhotos).apply { remove(step) }.toString() }) { Text("Убрать фото шага") }
-            }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }, trailingIcon = { VoiceInput { servings = it } }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }, trailingIcon = { VoiceInput { duration = it } }) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }
             item { FilterChip(groupId == null, { groupId = null }, label = { Text("Без группы") }) }
