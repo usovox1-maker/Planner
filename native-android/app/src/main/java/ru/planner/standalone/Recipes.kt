@@ -114,6 +114,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
     val context = LocalContext.current
     var message by rememberSaveable { mutableStateOf("") }
+    var photoPackMessage by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(dao) {
         val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
         runCatching {
@@ -248,6 +249,33 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             }
         }
     }
+    val photoPackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = true
+            photoPackMessage = ""
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        val validIds = recipes.map { it.id }.filter { it.startsWith("chester-") }.toSet()
+                        val input = context.contentResolver.openInputStream(uri) ?: error("Не удалось открыть архив")
+                        input.use {
+                            ChesterPhotoPack.extract(it, File(context.filesDir, "recipe_photos"), validIds)
+                        }
+                    }
+                    withContext(Dispatchers.IO) {
+                        imported.forEach { recipeId ->
+                            dao.recipeById(recipeId)?.let { recipe -> dao.save(recipe.copy(photo = recipeId)) }
+                        }
+                    }
+                    photoPackMessage = "Загружено фотографий Chester: ${imported.size}"
+                } catch (e: Exception) {
+                    photoPackMessage = "Не удалось загрузить фото: ${e.message?.take(120).orEmpty()}"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
     fun open(recipe: Recipe?) {
         id = recipe?.id ?: UUID.randomUUID().toString()
         groupId = if (recipe != null) recipe.groupId else filter.takeIf { it.isNotBlank() }
@@ -374,6 +402,14 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 Text("Добавление рецепта", style = MaterialTheme.typography.titleMedium)
                 PlannerButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Импорт по ссылке") }
                 OutlinedButton(enabled = !editing && !busy, onClick = { open(null) }, modifier = Modifier.fillMaxWidth()) { Text("Новый рецепт вручную") }
+                OutlinedButton(
+                    enabled = !editing && !busy,
+                    onClick = { photoPackPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Загрузить фото Chester из ZIP") }
+                if (photoPackMessage.isNotBlank()) {
+                    Text(photoPackMessage, color = if (photoPackMessage.startsWith("Не удалось")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
                 TextButton(enabled = !busy, onClick = { groupEditId="";groupName="";newGroup = true }) { Text("Новая группа") }
             } }
             item { FilterChip(filter.isEmpty(), { filter = "" }, label = { Text("Все рецепты") }) }
