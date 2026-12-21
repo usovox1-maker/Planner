@@ -280,6 +280,7 @@ class NavigationTest {
         // Search instead of scrolling through all 143 seeded Chester rows while
         // their asynchronous thumbnails are being composed on the wide display.
         field("Поиск рецептов", title)
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-" + id))
         val description = "Главное фото: " + title
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -293,6 +294,7 @@ class NavigationTest {
         }
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
         click("Отмена")
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-" + id))
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }

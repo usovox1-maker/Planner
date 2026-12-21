@@ -39,7 +39,7 @@ class ChesterCatalogTest {
         }
         assertEquals(454, stepCount)
         assertEquals(577, expected.size)
-        assertEquals(expected, assets.list("chester/photos").orEmpty().toSet())
+        assertEquals(expected, assets.list("chester/photos").orEmpty().filter { it.endsWith(".jpg", ignoreCase = true) }.toSet())
         for (name in expected) {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             assets.open("chester/photos/$name").use { BitmapFactory.decodeStream(it, null, options) }

@@ -467,6 +467,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         LazyColumn(state = listingScroll, modifier = Modifier.testTag("recipe-list"), contentPadding = PaddingValues(top=8.dp,bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепты", style = MaterialTheme.typography.headlineLarge) }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск рецептов") }, modifier = Modifier.fillMaxWidth(), trailingIcon = { VoiceInput { query = it } }) }
+            // During search show matching recipes immediately, not behind all group controls.
+            if (query.isBlank()) {
             item { PlannerCard {
                 Text("Добавление рецепта", style = MaterialTheme.typography.titleMedium)
                 PlannerButton(enabled = !editing && !busy, onClick = { importUrl = ""; error = ""; importDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Импорт по ссылке") }
@@ -486,6 +488,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 FilterChip(filter == group.id, { filter = group.id }, label = { Text(group.title) },modifier=Modifier.weight(1f))
                 RecordMenu(group.title,!editing,{groupEditId=group.id;groupName=group.title;newGroup=true}){trash,now->trash.trashRecipeGroup(group.id,now);if(filter==group.id)filter=""}
             } }
+            } else if (filter.isNotEmpty()) {
+                item { FilterChip(false, { filter = "" }, label = { Text("Искать во всех рецептах") }) }
+            }
             val visible = recipes.filter { (filter.isEmpty() || it.groupId == filter) && (it.title.contains(query, true) || it.ingredients.contains(query, true)) }
             if (visible.isEmpty()) item { EmptyState("Нет рецептов", "Импортируйте рецепт по ссылке или добавьте его вручную.") }
             items(visible, key = { it.id }) { recipe ->
