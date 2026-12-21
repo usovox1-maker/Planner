@@ -34,13 +34,14 @@ import java.util.UUID
 import java.time.LocalDate
 
 @Entity(tableName = "movies")
-data class Movie(@PrimaryKey val id: String, val title: String, val year: String, val genre: String, val description: String, val status: String, val rating: Int, val comment: String, val source: String, val watchedAt: String, @ColumnInfo(defaultValue = "''") val poster: String = "", @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
+data class Movie(@PrimaryKey val id: String, val title: String, val year: String, val genre: String, val description: String, val status: String, val rating: Int, val comment: String, val source: String, val watchedAt: String, @ColumnInfo(defaultValue = "''") val poster: String = "", @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "0") val isSeries: Boolean = false)
 
 @Dao
 interface MovieDao {
     @Query("SELECT * FROM movies WHERE deletedAt = 0 ORDER BY title")
     fun movies(): Flow<List<Movie>>
     @Upsert suspend fun save(movie: Movie)
+    @Query("SELECT COUNT(*) FROM movies WHERE lower(title) = lower(:title) AND deletedAt = 0") suspend fun countTitle(title: String): Int
 }
 
 @Composable
@@ -77,10 +78,20 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
     var comment by rememberSaveable { mutableStateOf("") }
     var source by rememberSaveable { mutableStateOf("") }
     var watchedAt by rememberSaveable { mutableStateOf("") }
+    var isSeries by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<MovieSearchResult>>(emptyList()) }
+    var searchBusy by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    LaunchedEffect(dao) {
+        if (dao.countTitle("Вместе до конца") == 0) {
+            dao.save(Movie(UUID.randomUUID().toString(), "Вместе до конца", "", "", "", statuses.first(), 0, "", "", "", isSeries = true))
+        }
+    }
     val prefs=remember { context.getSharedPreferences("movie_display",android.content.Context.MODE_PRIVATE) }
     var layout by rememberSaveable { mutableStateOf(prefs.getString("layout","list") ?: "list") }
     var sort by rememberSaveable { mutableStateOf(prefs.getString("sort","title") ?: "title") }
@@ -108,11 +119,51 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         title = movie?.title.orEmpty(); year = movie?.year.orEmpty(); genre = movie?.genre.orEmpty()
         description = movie?.description.orEmpty(); status = movie?.status ?: statuses.first()
         rating = movie?.rating ?: 0; comment = movie?.comment.orEmpty(); source = movie?.source.orEmpty()
-        poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); error = ""; editing = true
+        poster = movie?.poster.orEmpty(); watchedAt = movie?.watchedAt.orEmpty(); isSeries = movie?.isSeries ?: false; error = ""; editing = true
     }
     LaunchedEffect(request,movies) { if (request == "movie") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:m:")) movies.firstOrNull{it.id==request.removePrefix("open:m:")}?.let{query="";open(it);consumeAdd()} }
     ReportEditorState(editing || importing,onEditorState)
     BackHandler(enabled = editing && !busy && !importing) { editing = false }
+    if (searchOpen) AlertDialog(
+        onDismissRequest = { if (!searchBusy) searchOpen = false },
+        title = { Text("Поиск фильма или сериала") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(searchQuery, { searchQuery = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                PlannerButton(enabled = !searchBusy && searchQuery.trim().length >= 2, onClick = {
+                    searchBusy = true
+                    scope.launch {
+                        try { searchResults = withContext(Dispatchers.IO) { MovieSearch.search(context, searchQuery) }; error = "" }
+                        catch (e: Exception) { error = "Поиск временно недоступен. Попробуйте позже." }
+                        finally { searchBusy = false }
+                    }
+                }) { Text("Искать") }
+                if (searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!searchBusy && searchResults.isEmpty()) Text("Введите название и нажмите «Искать».")
+                LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(searchResults, key = { it.id }) { result ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            id = UUID.randomUUID().toString()
+                            title = result.title; year = result.year; genre = ""; description = result.description
+                            status = statuses.first(); rating = 0; comment = ""; source = result.source
+                            watchedAt = ""; poster = result.poster; isSeries = result.isSeries
+                            editing = true; searchOpen = false
+                        }.padding(vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (result.poster.isNotBlank()) MoviePoster(result.poster, Modifier.width(58.dp).aspectRatio(2f / 3f))
+                            else Surface(Modifier.width(58.dp).aspectRatio(2f / 3f), color = MaterialTheme.colorScheme.surfaceVariant) { Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("Нет постера", style = MaterialTheme.typography.labelSmall) } }
+                            Column {
+                                Text(result.title, style = MaterialTheme.typography.titleSmall)
+                                Text(listOf(result.year, if (result.isSeries) "Сериал" else "Фильм").filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                                if (result.description.isNotBlank()) Text(result.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            }
+                        }
+                    }
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { TextButton(enabled = !searchBusy, onClick = { searchOpen = false }) { Text("Закрыть") } }
+    )
     if (importing) AlertDialog(onDismissRequest = { if (!busy) importing = false },
         title = { Text("Импорт фильма по ссылке") },
         text = { Column {
@@ -161,6 +212,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 Text(movie.title,style=MaterialTheme.typography.titleMedium)
                 Text(listOf(movie.year,movie.genre).filter{it.isNotBlank()}.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                 Text(movie.status,style=MaterialTheme.typography.labelMedium)
+                if(movie.isSeries)Text("Сериал",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
                 if(movie.rating>0)Text("★ "+movie.rating+"/10")
                 if(movie.watchedAt.isNotBlank())Text(movie.watchedAt,style=MaterialTheme.typography.bodySmall)
             }
@@ -200,8 +252,9 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 } }
                 item { OutlinedTextField(query,{query=it},label={Text("Поиск фильмов")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput{query=it}},singleLine=true) }
                 item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f).testTag("movie-import-link")){Text("Импорт по ссылке")}
-                    OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить фильм")}
+                    PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f)){Text("Импорт по ссылке")}
+                    OutlinedButton(enabled=!editing&&!busy,onClick={searchQuery=query;searchOpen=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Найти фильм")}
+                    OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить")}
                 } }
                 if(visible.isEmpty()) item{EmptyState("Нет фильмов","Добавьте фильм или измените запрос.")}
                 if(layout=="gallery") items(visible.chunked(columns),key={it.first().id}){row->
@@ -218,7 +271,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
         if (editing) LazyColumn(state = editorScroll, contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 EditorHeader("Карточка фильма", busy, title.isNotBlank(), { editing = false }) {
-                    val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt, poster)
+                    val movie = Movie(id, title.trim(), year, genre, description, status, rating, comment, source, watchedAt, poster, isSeries = isSeries)
                     busy = true
                     scope.launch { try { dao.save(movie); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить фильм" } finally { busy = false } }
                 }
@@ -226,6 +279,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
             }
             item { MoviePoster(poster); OutlinedButton(enabled=!busy,onClick={posterPicker.launch("image/*")},modifier=Modifier.fillMaxWidth()){Text(if(poster.isBlank())"Выбрать постер из галереи" else "Заменить постер из галереи")} }
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth()) }
+            item { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(isSeries, { isSeries = it }); Text("Сериал") } }
             item { OutlinedTextField(year, { year = it }, label = { Text("Год") }); OutlinedTextField(genre, { genre = it }, label = { Text("Жанры через запятую") }, trailingIcon = { VoiceInput { genre = it } }); if(genreOptions.isNotEmpty()) CompactChoice("Добавить жанр","",listOf("" to "Выбрать")+genreOptions.map{it to it}){if(it.isNotBlank())genre=(movieGenres(genre)+it).distinct().joinToString(", ")};TextButton(onClick={newGenre=true;genreName=""}){Text("Новый жанр")} }
             item { OutlinedTextField(description, { description = it }, label = { Text("Описание") }, trailingIcon = { VoiceInput { description = it } }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
             item{CompactChoice("Статус",status,statuses.map{it to it}){value->status=value;if(value=="Просмотрено"&&watchedAt.isBlank())watchedAt=LocalDate.now().toString()}}
