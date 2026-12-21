@@ -57,7 +57,7 @@ class MainActivity : FragmentActivity() {
             try { withContext(Dispatchers.IO) { BackupPreferences.applyPending(this@MainActivity, db) } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { android.widget.Toast.makeText(this@MainActivity, "Не удалось применить настройки копии", android.widget.Toast.LENGTH_LONG).show() }
-            setContent { Planner(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl, { sharedUrl = "" }, widgetRequest) { widgetRequest = "" } }
+            setContent { PlannerEntry(db.tasks(), db.shopping(), db.notes(), db.recipes(), db.movies(), db.birthdays(), sharedUrl, { sharedUrl = "" }, widgetRequest) { widgetRequest = "" } }
         }
     }
     override fun onResume() {
