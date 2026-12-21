@@ -112,6 +112,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
     val context = LocalContext.current
+    var message by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(dao) {
         val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
         if (!seedPrefs.getBoolean("seeded", false)) runCatching {
@@ -152,7 +153,6 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var transferDate by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     var transferTitle by rememberSaveable { mutableStateOf("") }
     var transferredList by rememberSaveable { mutableStateOf("") }
-    var message by rememberSaveable { mutableStateOf("") }
     var transferIngredients by rememberSaveable { mutableStateOf("") }
     var selectedIngredients by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
     var transferError by rememberSaveable { mutableStateOf("") }
