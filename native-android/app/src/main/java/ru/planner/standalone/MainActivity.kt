@@ -179,7 +179,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                     request = "open:" + entry.id
                 }
                 else sectionState.SaveableStateProvider(selected) {
-                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, request, consumeAdd, { addMenu = true },cycleDots,shopping){ id->selected=1;request="open:l:"+id }
+                    if (selected == 0) Plan(dao, birthdays, wide, contentWide, request, consumeAdd, { addMenu = true },cycleDots,shopping){ id->selected=1;request=if(id.startsWith("purchase:"))id else "open:l:"+id }
                     else if (selected == 1) Shopping(shopping, request, consumeAdd, contentWide) { editorStates[1] = it }
                     else if (selected == 2) NotesHome(notes, movies, contentWide, request, consumeAdd, filmsSelected, { filmsSelected = it }, { editorStates[2] = it })
                     else if (selected == 3) Recipes(recipes, shopping, contentWide, sharedUrl, consumeShare, request, consumeAdd, { editorStates[3] = it }, { id -> selected=1; request="open:l:"+id })
@@ -309,6 +309,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                 Text("Просроченные задачи: " + overdue.size, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { scope.launch { try { movedCount = dao.moveOverdue(today) } catch (e: Exception) { maintenanceError = true } } }) { Text("Перенести обычные задачи на сегодня") }
             }
+            OutlinedButton(onClick = { openShopping("purchase:" + day) }, modifier = Modifier.fillMaxWidth()) { Text("Добавить покупку на эту дату") }
             Surface(shape = RoundedCornerShape(14.dp), color = plannerActionColor(MaterialTheme.colorScheme), contentColor=MaterialTheme.colorScheme.onPrimary) {
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("quick-add").combinedClickable(onClickLabel="Добавить дело", onLongClickLabel="Выбрать тип записи", onClick={ initialTime=""; editingId="" }, onLongClick=addMenu).padding(10.dp),
                     horizontalArrangement=Arrangement.Center, verticalAlignment=Alignment.CenterVertically) {
