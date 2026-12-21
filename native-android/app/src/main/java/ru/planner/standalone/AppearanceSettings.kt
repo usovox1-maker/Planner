@@ -14,7 +14,7 @@ class AppearanceSettings(context: Context) {
     private val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     var theme by mutableStateOf(prefs.getString("theme", "light").orEmpty().takeIf { it in listOf("light","dark") } ?: "light")
         private set
-    var scale by mutableIntStateOf(prefs.getInt("scale", 100).coerceIn(50,150))
+    var scale by mutableIntStateOf(prefs.getInt("scale", 100).let { if (it in 50..150) it else 100 })
         private set
     var order by mutableStateOf(normalize(prefs.getString("order", "").orEmpty()))
         private set
