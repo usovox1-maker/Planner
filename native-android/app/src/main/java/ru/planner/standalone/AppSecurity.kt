@@ -25,6 +25,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -144,6 +145,11 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
     var pin by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var clock by remember { mutableIntStateOf(0) }
+    val remaining = security.remainingSeconds()
+    LaunchedEffect(remaining) {
+        while (security.remainingSeconds() > 0) { delay(1000); clock++ }
+    }
     val biometricAvailable = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     val prompt = remember(activity) {
         activity?.let { host ->
@@ -180,10 +186,10 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
         )
-        if (security.remainingSeconds() > 0) Text("Повторите попытку через ${security.remainingSeconds()} с.", color = MaterialTheme.colorScheme.error)
+        if (remaining > 0) Text("Повторите попытку через ${remaining} с.", color = MaterialTheme.colorScheme.error)
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(12.dp))
-        PlannerButton(enabled = !busy && pin.length in 6..12 && security.remainingSeconds() == 0L, onClick = {
+        PlannerButton(enabled = !busy && pin.length in 6..12 && remaining == 0L, onClick = {
             val candidate = pin
             pin = ""; busy = true
             scope.launch {
