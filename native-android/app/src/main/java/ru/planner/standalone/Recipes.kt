@@ -521,7 +521,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { Text("Например: Мука; 500; г") }
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             item {
-                val stepNumbers = Regex("""(?m)^ШАГ\\s+(\\d+)""").findAll(steps)
+                val stepNumbers = Regex("""(?m)^ШАГ\s+(\d+)""").findAll(steps)
                     .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull()?.toString() }
                     .distinct().toList()
                 if (stepNumbers.isNotEmpty()) {
