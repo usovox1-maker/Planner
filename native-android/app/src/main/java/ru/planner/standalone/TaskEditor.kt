@@ -23,7 +23,7 @@ object TaskPriorities {
 }
 
 @Composable
-fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
+fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit, moveFiveDays: (() -> Unit)? = null) {
     val color = when(task.priority) { 3 -> Color(0xFFB84A4A); 2 -> Color(0xFFC17B28); 1 -> Color(0xFF467B50); else -> MaterialTheme.colorScheme.outline }
     PlannerCard { Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(task.completed, complete)
@@ -35,7 +35,7 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
             if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
         }
         }
-        Row { TextButton(onClick = edit) { Text("Изменить") }; TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) } }
+        Row { if (!task.completed && moveFiveDays != null) TextButton(onClick = moveFiveDays) { Text("+5 дн.") }; TextButton(onClick = edit) { Text("Изменить") }; TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) } }
     }
 }
 
