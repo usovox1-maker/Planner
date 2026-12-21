@@ -29,7 +29,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (context.getSharedPreferences("plan_settings", Context.MODE_PRIVATE).getBoolean("auto_move_overdue", false)) db.tasks().moveOverdue(today.toString())
             val settings = context.getSharedPreferences("reminder_settings", Context.MODE_PRIVATE)
             val birthdayTime = runCatching { LocalTime.parse(settings.getString("birthday_time", "09:00")) }.getOrDefault(LocalTime.of(9, 0))
-            val lead = settings.getInt("birthday_lead", 0).coerceIn(0, 7)
+            val lead = 1
             db.tasks().materialize(today.toString(), today.plusDays(2).toString())
             val pending = db.tasks().reminderTasks(today.toString(),today.plusDays(2).toString())
             val nowDate= today.atTime(now)
@@ -63,7 +63,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (!now.isBefore(birthdayTime)) for (person in db.birthdays().all()) {
                 val next = BirthdayDates.next(person, today)
                 val days = java.time.temporal.ChronoUnit.DAYS.between(today, next).toInt()
-                if (days == 0 || (lead > 0 && days == lead)) send("birthday:" + person.id, "День рождения", person.name + if (days == 0) " · сегодня" else " · через " + days + " дн.")
+                if (days == 0 || days == 1) send("birthday:" + person.id, "День рождения", person.name + if (days == 0) " · сегодня" else " · через " + days + " дн.")
             }
             Result.success()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
