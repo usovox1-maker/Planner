@@ -346,13 +346,13 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                         people.filter{BirthdayDates.occurrence(it,date.year)==date}.forEach{Text("День рождения: "+it.name)}
                         if(expanded) {
                             if(entries.isEmpty()) Text("Нет дел")
-                            entries.forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{day=t.day;selectMode("day");editingId=t.id})}
+                            entries.forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{day=t.day;selectMode("day");editingId=t.id},{scope.launch{dao.moveUncompleted(t.id,LocalDate.parse(t.day).plusDays(5).toString());ReminderWorker.refresh(context)}})}
                         }
                     }}
                 }
             } else if(mode=="day" && hours) {
                 val visible=tasks
-                if(visible.any{it.time.isBlank()})item("untimed"){Text("Без времени");sorted(visible.filter{it.time.isBlank()}).forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{editingId=t.id})}}
+                if(visible.any{it.time.isBlank()})item("untimed"){Text("Без времени");sorted(visible.filter{it.time.isBlank()}).forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{editingId=t.id},{scope.launch{dao.moveUncompleted(t.id,LocalDate.parse(t.day).plusDays(5).toString());ReminderWorker.refresh(context)}})}}
                 (0..23).forEach{hour->val label=String.format(java.util.Locale.ROOT,"%02d:00",hour)
                     item("hour-$hour"){PlannerCard {
                         Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));TextButton(onClick={initialTime=label;editingId=""}){Text("+ Добавить")}}
@@ -361,7 +361,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                 }
             } else if(mode=="day") {
                 items(sorted(tasks.filter{!it.completed}),key={it.id}) { task->
-                    TaskRow(task,{scope.launch{dao.complete(task.id,it);ReminderWorker.refresh(context)}},{editingId=task.id})
+                    TaskRow(task,{scope.launch{dao.complete(task.id,it);ReminderWorker.refresh(context)}},{editingId=task.id},{scope.launch{dao.moveUncompleted(task.id,LocalDate.parse(task.day).plusDays(5).toString());ReminderWorker.refresh(context)}})
                 }
             }
             if(periodLists.isNotEmpty()) item("dated-shopping"){PlannerCard{Text("Покупки",style=MaterialTheme.typography.titleMedium);periodLists.sortedBy{it.day}.forEach{list->TextButton(onClick={openShopping(list.id)}){Text(listLabel(list))}}}}
