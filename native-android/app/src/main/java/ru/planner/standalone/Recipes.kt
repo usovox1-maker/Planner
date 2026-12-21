@@ -397,12 +397,12 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     }
     val editor: @Composable () -> Unit = {
         if (editing) Column(Modifier.fillMaxSize()) {
-            EditorHeader("Рецепт", busy, title.isNotBlank() && photo.isNotBlank(), { editing = false }, ::saveRecipe)
+            EditorHeader("Рецепт", busy, title.isNotBlank() && (photo.isNotBlank() || source.startsWith("Книга Chester")), { editing = false }, ::saveRecipe)
             PlannerButton(enabled = !busy && title.isNotBlank() && Ingredients.parse(ingredients).isNotEmpty(),
                 onClick = { startTransfer(ingredients,title) }, modifier = Modifier.fillMaxWidth().testTag("editor-transfer")) {
                 Text("Ингредиенты в покупки")
             }
-            if (photo.isBlank()) Text("Главное фото обязательно", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (photo.isBlank()) Text(if (source.startsWith("Книга Chester")) "Фотография из исходного PDF ещё не перенесена. Можно добавить фото из галереи." else "Главное фото обязательно", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепт", style = MaterialTheme.typography.titleLarge); if (sharedUrl.isNotBlank()) Text("Получена ссылка. Сохрани текущий рецепт, чтобы открыть импорт.") }
