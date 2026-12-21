@@ -12,10 +12,10 @@ import java.util.zip.ZipInputStream
  * Entry names are allow-listed; archive paths are never used as filesystem paths.
  */
 object ChesterPhotoPack {
-    private const val MAX_ENTRIES = 160
+    private const val MAX_ENTRIES = 700
     private const val MAX_ENTRY_BYTES = 3L * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 50L * 1024 * 1024
-    private val photoEntry = Regex("^photos/(chester-[0-9]{3})\\.jpg$")
+    private val photoEntry = Regex("^photos/(chester-[0-9]{3}(?:-step-[0-9]{2})?)\\.jpg$")
 
     fun extract(
         input: InputStream,
@@ -38,7 +38,8 @@ object ChesterPhotoPack {
                 if (!entry.isDirectory) {
                     val match = photoEntry.matchEntire(entry.name)
                     val id = match?.groupValues?.getOrNull(1)
-                    if (id != null && id in validRecipeIds) {
+                    val recipeId = id?.substringBefore("-step-")
+                    if (id != null && recipeId in validRecipeIds) {
                         require(id !in imported) { "Повтор фото для $id" }
                         val temporary = File(destination, ".$id.part")
                         try {
