@@ -4,15 +4,9 @@ on:
   push:
     branches:
       - feature/approved-planner-overhaul-dev
-    paths:
-      - "android-v1/**"
-      - ".github/workflows/android-native-ci.yml"
   pull_request:
     branches:
       - development/android-v1
-    paths:
-      - "android-v1/**"
-      - ".github/workflows/android-native-ci.yml"
   workflow_dispatch:
 
 permissions:
