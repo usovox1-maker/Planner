@@ -42,9 +42,9 @@ object MovieSearch {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val search = getJson("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=$encoded&language=ru&uselang=ru&type=item&limit=12&format=json")
         val hits = search.optJSONArray("search") ?: return emptyList()
-        val ids = (0 until hits.length()).mapNotNull { hits.optJSONObject(it)?.optString("id")?.takeIf { id -> id.matches(Regex("Q[0-9]+")) } }.distinct()
+        val ids = (0 until hits.length()).mapNotNull { hits.optJSONObject(it)?.optString("id")?.takeIf { id -> id.matches(Regex("Q[0-9]+")) } .distinct().take(8)
         if (ids.isEmpty()) return emptyList()
-        val entities = getJson("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.joinToString("%7C")}&props=labels|descriptions|claims&languages=ru|en&format=json").optJSONObject("entities") ?: return emptyList()
+        val entities = getJson("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.joinToString("%7C")}&props=labels%7Cdescriptions%7Cclaims&languages=ru%7Cen&format=json").optJSONObject("entities") ?: return emptyList()
         val results = mutableListOf<MovieSearchResult>()
         for (id in ids) {
             val entity = entities.optJSONObject(id) ?: continue
