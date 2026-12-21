@@ -47,10 +47,17 @@ interface RecipeDao {
     fun recipes(): Flow<List<Recipe>>
     @Query("SELECT * FROM recipe_groups WHERE deletedAt = 0 ORDER BY title")
     fun groups(): Flow<List<RecipeGroup>>
-    @Insert suspend fun addGroup(group: RecipeGroup)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addGroup(group: RecipeGroup)
     @Query("UPDATE recipe_groups SET title = :title WHERE id = :id AND deletedAt = 0") suspend fun renameGroup(id:String,title:String)
     @Upsert suspend fun save(recipe: Recipe)
     @Query("UPDATE recipes SET isFavorite = :favorite WHERE id = :id AND deletedAt = 0") suspend fun setFavorite(id: String, favorite: Boolean)
+    @Query("SELECT COUNT(*) FROM recipes WHERE id LIKE 'chester-%' AND deletedAt = 0") suspend fun chesterCount(): Int
+    @Transaction
+    suspend fun seedChesterIfEmpty(groupsToSeed: List<RecipeGroup>, recipesToSeed: List<Recipe>) {
+        if (chesterCount() > 0) return
+        groupsToSeed.forEach { addGroup(it) }
+        recipesToSeed.forEach { save(it) }
+    }
 }
 
 /** Decode only a small local thumbnail; never download a second copy of the recipe photo. */
@@ -104,6 +111,38 @@ private fun RecipeThumbnail(recipe: Recipe) {
 fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}, openShopping:(String)->Unit={}) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
+    LaunchedEffect(dao) {
+        runCatching {
+            val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
+            val root = org.json.JSONObject(catalogText)
+            val all = mutableListOf<Recipe>()
+            val groupTitles = linkedSetOf<String>()
+            fun readEntries(key: String) {
+                val array = root.getJSONArray(key)
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    val category = item.optString("category", "Chester")
+                    groupTitles += category
+                    all += Recipe(
+                        id = item.getString("id"),
+                        groupId = "chester-group-" + category.hashCode().toUInt().toString(16),
+                        title = item.getString("title"),
+                        ingredients = Ingredients.formatImported(item.optString("ingredients")),
+                        steps = item.optString("steps"),
+                        servings = item.optString("servings"),
+                        duration = item.optString("duration"),
+                        photo = item.optString("photo"),
+                        source = item.optString("source"),
+                        sauce = item.optString("sauce")
+                    )
+                }
+            }
+            readEntries("recipes")
+            readEntries("sauces")
+            val seededGroups = groupTitles.map { title -> RecipeGroup("chester-group-" + title.hashCode().toUInt().toString(16), title) }
+            withContext(Dispatchers.IO) { dao.seedChesterIfEmpty(seededGroups, all) }
+        }.onFailure { message = "Не удалось загрузить каталог Chester: ${it.message?.take(100).orEmpty()}" }
+    }
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var importUrl by rememberSaveable { mutableStateOf("") }
     var transfer by rememberSaveable { mutableStateOf(false) }
