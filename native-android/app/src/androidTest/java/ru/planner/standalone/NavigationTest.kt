@@ -234,6 +234,23 @@ class NavigationTest {
         }
     }
 
+    @Test fun appearanceUsesAppThemeAndFivePercentSteps() {
+        click("Ещё")
+        compose.onNode(hasText("Настройки оформления") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithText("Системная").assertDoesNotExist()
+        val prefs = compose.activity.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        click("Тёмная")
+        compose.waitUntil(10000) { prefs.getString("theme", "") == "dark" }
+        click("Светлая")
+        compose.waitUntil(10000) { prefs.getString("theme", "") == "light" }
+        val before = prefs.getInt("scale", 100)
+        val plus = before < 150
+        click(if(plus) "+" else "−")
+        compose.waitUntil(10000) { prefs.getInt("scale", 100) == before + (if(plus) 5 else -5) }
+        click(if(plus) "−" else "+")
+        compose.waitUntil(10000) { prefs.getInt("scale", 100) == before }
+        click("Назад")
+    }
     @Test fun lightThemeHasBlackTextAndGreenActionContrast() {
         val colors = plannerColors(false)
         val black = androidx.compose.ui.graphics.Color.Black
@@ -260,8 +277,9 @@ class NavigationTest {
             PlannerDb.get(context).recipes().save(Recipe(id, null, title, "Огурец", "Нарезать", "4", "10 мин", photoName, ""))
         }
         click("Рецепты")
-        val list = compose.onNodeWithTag("recipe-list")
-        list.performScrollToNode(hasText(title))
+        // Search instead of scrolling through all 143 seeded Chester rows while
+        // their asynchronous thumbnails are being composed on the wide display.
+        field("Поиск рецептов", title)
         val description = "Главное фото: " + title
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -275,7 +293,6 @@ class NavigationTest {
         }
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
         click("Отмена")
-        list.performScrollToNode(hasText(title))
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }

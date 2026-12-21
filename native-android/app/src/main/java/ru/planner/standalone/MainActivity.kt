@@ -106,7 +106,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     val editorStates = remember { mutableStateMapOf<Int,Boolean>() }
     fun add(kind: String) {
         searchOpen = false
-        selected = when(kind) { "task" -> 0; "purchase" -> 1; "note" -> 2; "recipe" -> 3; else -> 4 }
+        selected = when(kind) { "task" -> 0; "purchase","purchase-current" -> 1; "note" -> 2; "recipe" -> 3; else -> 4 }
         request = kind
         addMenu = false
     }
@@ -137,7 +137,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 }
             }
         }, floatingActionButton = {
-            if (!searchOpen && selected in 1..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase","note","recipe")[selected]) }, { addMenu = true })
+            if (!searchOpen && selected in 1..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase-current","note","recipe")[selected]) }, { addMenu = true })
             else if (!searchOpen && selected == 4 && editorStates[4] != true) QuickAddButton({ addMenu = true }, { addMenu = true })
         }, bottomBar = {
             NavigationBar(containerColor = colors.surface, contentColor = colors.onSurface, tonalElevation = 0.dp) { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->

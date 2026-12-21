@@ -152,8 +152,9 @@ class VoiceInteractionTest {
         section(1)
         // Select the unique test list, including when dated purchases exist.
         val controls=if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty())"shopping-controls" else "shopping-products"
-        compose.onNodeWithTag(controls).performScrollToNode(hasText("А диктовка "+id.take(6)))
-        compose.onAllNodes(hasText("А диктовка "+id.take(6)) and hasClickAction()).onLast().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag(controls).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-list-" + id))
+        compose.onNodeWithTag("shopping-list-" + id).performClick().assertIsSelected()
         compose.onNodeWithTag("quick-add").performClick()
         compose.runOnIdle { registry.spoken="свинина колбаса молоко 1 л говядины";registry.canceled=false;registry.failLaunch=false }
         compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
