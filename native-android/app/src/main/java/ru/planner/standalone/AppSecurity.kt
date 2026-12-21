@@ -171,6 +171,9 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
             .setNegativeButtonText("Ввести PIN")
             .build()
     }
+    LaunchedEffect(prompt, security.biometricEnabled, biometricAvailable) {
+        if (security.biometricEnabled && biometricAvailable) prompt?.authenticate(promptInfo)
+    }
     val dark = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("theme", "light") == "dark"
     val colors = if (dark) darkColorScheme(primary = Color(0xFF5DBDB0), background = Color(0xFF111514), surface = Color(0xFF1A201F), onSurface = Color(0xFFECEBE6)) else lightColorScheme(primary = Color(0xFF0B4F4A), background = Color(0xFFF6F4EE), surface = Color.White, onSurface = Color(0xFF111111))
     MaterialTheme(colorScheme = colors) {
