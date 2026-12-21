@@ -286,9 +286,22 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
     }
     val header: @Composable () -> Unit = {
         PlannerCard {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                listOf("day" to "День","week" to "Неделя","month" to "Месяц").forEach { (v,t)->
-                    FilterChip(mode==v,{selectMode(v)},label={Text(t)},modifier=Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("day" to "День", "week" to "Неделя", "month" to "Месяц").forEach { (value, label) ->
+                    val modifier = Modifier.weight(1f)
+                    if (mode == value) {
+                        Button(
+                            onClick = { selectMode(value) },
+                            modifier = modifier,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                        ) { Text(label, maxLines = 1) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { selectMode(value) },
+                            modifier = modifier,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                        ) { Text(label, maxLines = 1) }
+                    }
                 }
             }
             Text(when(mode){"week"->"План на неделю";"month"->"План на месяц";else->if(day==today)"Сегодня" else "План на день"}, style=MaterialTheme.typography.headlineSmall)
