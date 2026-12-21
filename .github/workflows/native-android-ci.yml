@@ -1,6 +1,9 @@
 name: Native Android development
 on:
   push:
+    branches: ['development/android-v1', 'feature/approved-planner-overhaul-dev']
+    paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
+  pull_request:
     branches: ['development/android-v1']
     paths: ['native-android/**', '.github/workflows/native-android-ci.yml']
   workflow_dispatch:
