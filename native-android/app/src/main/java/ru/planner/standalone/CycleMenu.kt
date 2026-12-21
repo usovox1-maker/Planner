@@ -48,7 +48,7 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
     else if (opened) CycleGate({ opened = false })
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text("Меню", style = MaterialTheme.typography.titleLarge)
+        Text("Ещё", style = MaterialTheme.typography.titleLarge)
         PlannerCard { Text("Настройки и данные",style=MaterialTheme.typography.titleMedium)
         OutlinedButton(onClick = { backupOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Резервная копия") }
         OutlinedButton(onClick = { trashOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Корзина") }
