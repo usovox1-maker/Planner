@@ -335,6 +335,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                             val details = listOf(recipe.servings, recipe.duration).filter { it.isNotBlank() }.joinToString(" · ")
                             if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
                         }
+                        TextButton(onClick = { scope.launch { dao.setFavorite(recipe.id, !recipe.isFavorite) } }, enabled = !editing) { Text(if (recipe.isFavorite) "★" else "☆") }
                         RecordMenu(recipe.title,!editing,{open(recipe)}){trash,now->trash.trashRecipe(recipe.id,now)}
                     }
                 }
