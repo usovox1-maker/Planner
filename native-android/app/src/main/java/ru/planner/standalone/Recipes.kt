@@ -52,6 +52,7 @@ interface RecipeDao {
     @Upsert suspend fun save(recipe: Recipe)
     @Query("UPDATE recipes SET isFavorite = :favorite WHERE id = :id AND deletedAt = 0") suspend fun setFavorite(id: String, favorite: Boolean)
     @Query("SELECT COUNT(*) FROM recipes WHERE id LIKE 'chester-%' AND deletedAt = 0") suspend fun chesterCount(): Int
+    @Query("SELECT * FROM recipes WHERE id = :id AND deletedAt = 0") suspend fun recipeById(id: String): Recipe?
     @Transaction
     suspend fun seedChesterIfEmpty(groupsToSeed: List<RecipeGroup>, recipesToSeed: List<Recipe>) {
         if (chesterCount() > 0) return
@@ -115,31 +116,16 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var message by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(dao) {
         val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
-        if (!seedPrefs.getBoolean("seeded", false)) runCatching {
+        runCatching {
             val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
             val root = org.json.JSONObject(catalogText)
             val all = mutableListOf<Recipe>()
             val groupTitles = linkedSetOf<String>()
-            fun copyPhoto(photoId: String) {
-                if (!photoId.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) return
-                val directory = File(context.filesDir, "recipe_photos").apply { mkdirs() }
-                val target = File(directory, photoId)
-                if (!target.exists()) runCatching {
-                    context.assets.open("chester/photos/$photoId.jpg").use { input -> target.outputStream().use { output -> input.copyTo(output) } }
-                }
-            }
             fun readEntries(key: String) {
                 val array = root.getJSONArray(key)
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     val category = item.optString("category", "Chester")
-                    val photo = item.optString("photo")
-                    val stepPhotos = item.optString("stepPhotos", "{}")
-                    copyPhoto(photo)
-                    runCatching {
-                        val photos = org.json.JSONObject(stepPhotos)
-                        photos.keys().forEach { key -> copyPhoto(photos.optString(key)) }
-                    }
                     groupTitles += category
                     all += Recipe(
                         id = item.getString("id"),
@@ -149,9 +135,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         steps = item.optString("steps"),
                         servings = item.optString("servings"),
                         duration = item.optString("duration"),
-                        photo = photo,
+                        photo = item.optString("photo"),
                         source = item.optString("source"),
-                        stepPhotos = stepPhotos,
+                        stepPhotos = item.optString("stepPhotos", "{}"),
                         sauce = item.optString("sauce")
                     )
                 }
@@ -159,9 +145,31 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             readEntries("recipes")
             readEntries("sauces")
             val seededGroups = groupTitles.map { title -> RecipeGroup("chester-group-" + title.hashCode().toUInt().toString(16), title) }
-            withContext(Dispatchers.IO) { dao.seedChesterIfEmpty(seededGroups, all) }
-        }.onSuccess { seedPrefs.edit().putBoolean("seeded", true).apply() }
-            .onFailure { message = "Не удалось загрузить каталог Chester: ${it.message?.take(100).orEmpty()}" }
+            withContext(Dispatchers.IO) {
+                dao.seedChesterIfEmpty(seededGroups, all)
+                fun copyPhoto(photoId: String) {
+                    if (!photoId.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) return
+                    val directory = File(context.filesDir, "recipe_photos").apply { mkdirs() }
+                    val target = File(directory, photoId)
+                    if (!target.exists()) runCatching {
+                        context.assets.open("chester/photos/$photoId.jpg").use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                    }
+                }
+                all.forEach { entry ->
+                    copyPhoto(entry.photo)
+                    runCatching {
+                        val photos = org.json.JSONObject(entry.stepPhotos)
+                        photos.keys().forEach { key -> copyPhoto(photos.optString(key)) }
+                    }
+                    val existing = dao.recipeById(entry.id) ?: return@forEach
+                    var updated = existing
+                    if (updated.photo.isBlank() && entry.photo.isNotBlank()) updated = updated.copy(photo = entry.photo)
+                    if (updated.stepPhotos == "{}" && entry.stepPhotos != "{}") updated = updated.copy(stepPhotos = entry.stepPhotos)
+                    if (updated != existing) dao.save(updated)
+                }
+            }
+            seedPrefs.edit().putBoolean("seeded", true).apply()
+        }.onFailure { message = "Не удалось загрузить каталог Chester: ${it.message?.take(100).orEmpty()}" }
     }
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var importUrl by rememberSaveable { mutableStateOf("") }
