@@ -357,7 +357,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
                 (0..23).forEach{hour->val label=String.format(java.util.Locale.ROOT,"%02d:00",hour)
                     item("hour-$hour"){PlannerCard {
                         Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));TextButton(onClick={initialTime=label;editingId=""}){Text("+ Добавить")}}
-                        sorted(visible.filter{it.time.substringBefore(':').toIntOrNull()==hour}).forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{editingId=t.id})}
+                        sorted(visible.filter{it.time.substringBefore(':').toIntOrNull()==hour}).forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{editingId=t.id},{scope.launch{dao.moveUncompleted(t.id,LocalDate.parse(t.day).plusDays(5).toString());ReminderWorker.refresh(context)}})}
                     }}
                 }
             } else if(mode=="day") {
