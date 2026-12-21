@@ -33,12 +33,14 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
     var trashOpen by remember { mutableStateOf(false) }
     var backupOpen by remember { mutableStateOf(false) }
     var privateTrashOpen by remember { mutableStateOf(false) }
+    var appSecurityOpen by remember { mutableStateOf(false) }
     LaunchedEffect(request) { if (request in listOf("birthday","show-birthdays") || request.startsWith("open:b:")) { planSettingsOpen=false; settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; birthdayOpen=true; if(request=="show-birthdays")consumeAdd() } }
-    ReportEditorState(planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen,onEditorState)
-    BackHandler(enabled = planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen) { when { planSettingsOpen -> planSettingsOpen=false; privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; else -> opened=false } }
+    ReportEditorState(planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen || appSecurityOpen,onEditorState)
+    BackHandler(enabled = planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen || appSecurityOpen) { when { appSecurityOpen -> appSecurityOpen=false; planSettingsOpen -> planSettingsOpen=false; privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; else -> opened=false } }
     if (planSettingsOpen) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { TextButton(onClick={planSettingsOpen=false}){Text("Назад")}; Text("Настройки плана",style=MaterialTheme.typography.titleLarge); PlanPreferences() }
     else if (backupOpen) BackupScreen { backupOpen = false }
     else if (privateTrashOpen) CycleGate({ privateTrashOpen = false }, true)
+    else if (appSecurityOpen) AppSecuritySettings { appSecurityOpen = false }
     else if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash(), { trashOpen = false }, { privateTrashOpen = true })
     else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
@@ -50,6 +52,7 @@ fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (I
         OutlinedButton(onClick = { trashOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Корзина") }
         OutlinedButton(onClick = { planSettingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки плана") }
         OutlinedButton(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки оформления") }
+        OutlinedButton(onClick = { appSecurityOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Защита приложения") }
         settings.order.filter { it in settings.hidden }.forEach { index ->
             OutlinedButton(onClick = { navigate(index) }, modifier = Modifier.fillMaxWidth()) { Text(AppearanceSettings.names[index]) }
         }
