@@ -39,7 +39,7 @@ class AppearanceSettings(context: Context) {
         prefs.edit().remove("order").remove("hidden").apply()
     }
     companion object {
-        val names = listOf("План","Покупки","Заметки","Рецепты","Меню")
+        val names = listOf("План","Покупки","Заметки","Рецепты","Ещё")
         fun normalize(raw: String): List<Int> = (raw.split(",").mapNotNull { it.toIntOrNull() }.filter { it in 0..4 } + (0..4)).distinct()
     }
 }
