@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.MonthDay
+import java.time.YearMonth
 import java.util.UUID
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +45,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
     var day by rememberSaveable { mutableStateOf("") }
     var month by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
+    var calendarMonth by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
     val today = LocalDate.now()
@@ -80,6 +82,36 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
         } else {
             item { PlannerButton(onClick = { open(null) }) { Text("Добавить день рождения") } }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth(), trailingIcon={VoiceInput{query=it}}) }
+            item {
+                val month = YearMonth.parse(calendarMonth)
+                PlannerCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(onClick = { calendarMonth = month.minusMonths(1).toString() }) { Text("‹") }
+                        Text(month.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag("ru"))), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = { calendarMonth = month.plusMonths(1).toString() }) { Text("›") }
+                    }
+                    val weekdays = listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс")
+                    Row(Modifier.fillMaxWidth()) { weekdays.forEach { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall) } }
+                    val offset = month.atDay(1).dayOfWeek.value - 1
+                    val cells = List(offset) { 0 } + (1..month.lengthOfMonth()).toList()
+                    cells.chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { column ->
+                                val number = week.getOrNull(column)
+                                Box(Modifier.weight(1f).height(38.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    if (number != null && number > 0) {
+                                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                                            Text(number.toString(), style = MaterialTheme.typography.bodyMedium)
+                                            if (people.any { it.month == month.monthValue && it.day == number }) Text("•", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text("Ближайшие дни рождения", style = MaterialTheme.typography.titleMedium) }
             val visible = people.filter { it.name.contains(query, true) }.sortedBy { BirthdayDates.next(it, today) }
             if (visible.isEmpty()) item { Text("Нет записей") }
             items(visible, key = { it.id }) { person ->
