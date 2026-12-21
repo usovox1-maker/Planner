@@ -71,7 +71,7 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Меню")
+private val sections = listOf("План", "Покупки", "Заметки", "Рецепты", "Ещё")
 @Composable
 fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, sharedUrl: String, consumeShare: () -> Unit, widgetRequest: String = "", consumeWidget: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
