@@ -1,4 +1,4 @@
-package ru.planner.standalone.data
+package ru.planner.app.data
 
 import androidx.room.Dao
 import androidx.room.Database
