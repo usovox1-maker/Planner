@@ -1,4 +1,4 @@
-package ru.planner.standalone
+package ru.planner.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,8 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import ru.planner.standalone.data.SettingsStore
-import ru.planner.standalone.ui.theme.PlannerTheme
+import ru.planner.app.data.SettingsStore
+import ru.planner.app.ui.theme.PlannerTheme
 
 private enum class Destination(val label: String) {
     Plan("План"), Purchases("Покупки"), Notes("Заметки"), Recipes("Рецепты"), More("Ещё")
