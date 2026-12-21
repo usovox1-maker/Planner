@@ -200,6 +200,17 @@ interface RecipeDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSteps(items: List<RecipeStepEntity>)
 
+    @Transaction
+    suspend fun saveRecipe(
+        recipe: RecipeEntity,
+        ingredients: List<RecipeIngredientEntity>,
+        steps: List<RecipeStepEntity>
+    ) {
+        insert(recipe)
+        if (ingredients.isNotEmpty()) insertIngredients(ingredients)
+        if (steps.isNotEmpty()) insertSteps(steps)
+    }
+
     @Query("SELECT * FROM recipe_ingredients WHERE recipeId = :recipeId ORDER BY sortOrder")
     suspend fun ingredients(recipeId: String): List<RecipeIngredientEntity>
 
