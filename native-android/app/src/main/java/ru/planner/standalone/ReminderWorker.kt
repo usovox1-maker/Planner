@@ -29,7 +29,6 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (context.getSharedPreferences("plan_settings", Context.MODE_PRIVATE).getBoolean("auto_move_overdue", false)) db.tasks().moveOverdue(today.toString())
             val settings = context.getSharedPreferences("reminder_settings", Context.MODE_PRIVATE)
             val birthdayTime = runCatching { LocalTime.parse(settings.getString("birthday_time", "09:00")) }.getOrDefault(LocalTime.of(9, 0))
-            val lead = 1
             db.tasks().materialize(today.toString(), today.plusDays(2).toString())
             val pending = db.tasks().reminderTasks(today.toString(),today.plusDays(2).toString())
             val nowDate= today.atTime(now)
