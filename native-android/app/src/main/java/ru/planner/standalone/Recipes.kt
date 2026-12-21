@@ -109,6 +109,30 @@ private fun RecipeThumbnail(recipe: Recipe) {
 }
 
 @Composable
+private fun RecipeStepPhoto(photoId: String) {
+    val context = LocalContext.current
+    var bitmap by remember(photoId) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(photoId) {
+        bitmap = withContext(Dispatchers.IO) {
+            val safeId = photoId.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,100}")) } ?: return@withContext null
+            val file = File(File(context.filesDir, "recipe_photos"), safeId)
+            if (file.isFile) BitmapFactory.decodeFile(
+                file.path,
+                BitmapFactory.Options().apply { inSampleSize = 2 }
+            ) else null
+        }
+    }
+    bitmap?.let {
+        Image(
+            bitmap = it.asImageBitmap(),
+            contentDescription = "Фотография шага приготовления",
+            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+@Composable
 fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: String, consumeShare: () -> Unit, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}, openShopping:(String)->Unit={}) {
     val recipes by remember(dao) { dao.recipes() }.collectAsStateWithLifecycle(emptyList())
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
@@ -496,6 +520,25 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { OutlinedTextField(ingredients, { ingredients = it }, trailingIcon = { VoiceInput { spoken -> ingredients = if (ingredients.isBlank()) spoken else ingredients + " " + spoken } }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
             item { Text("Например: Мука; 500; г") }
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            item {
+                val stepNumbers = Regex("""(?m)^ШАГ\\s+(\\d+)""").findAll(steps)
+                    .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull()?.toString() }
+                    .distinct().toList()
+                if (stepNumbers.isNotEmpty()) {
+                    Text("Фотографии шагов", style = MaterialTheme.typography.titleMedium)
+                    stepNumbers.forEach { stepNumber ->
+                        val imageId = runCatching { org.json.JSONObject(stepPhotos).optString(stepNumber) }.getOrDefault("")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Шаг $stepNumber", modifier = Modifier.weight(1f))
+                            TextButton(enabled = !busy, onClick = {
+                                selectedStep = stepNumber
+                                picker.launch("image/*")
+                            }) { Text(if (imageId.isBlank()) "Добавить фото" else "Заменить фото") }
+                        }
+                        if (imageId.isNotBlank()) RecipeStepPhoto(imageId)
+                    }
+                }
+            }
             item { OutlinedTextField(sauce, { sauce = it }, label = { Text("Соусы, заправки и дополнения") }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }, trailingIcon = { VoiceInput { servings = it } }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }, trailingIcon = { VoiceInput { duration = it } }) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Источник / примечание") }, modifier = Modifier.fillMaxWidth()) }
