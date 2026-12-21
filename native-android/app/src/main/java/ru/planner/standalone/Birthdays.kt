@@ -43,8 +43,6 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
     var name by rememberSaveable { mutableStateOf("") }
     var day by rememberSaveable { mutableStateOf("") }
     var month by rememberSaveable { mutableStateOf("") }
-    var year by rememberSaveable { mutableStateOf("") }
-    var comment by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf("") }
@@ -52,7 +50,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
     fun open(person: Birthday?) {
         id = person?.id ?: UUID.randomUUID().toString()
         name = person?.name.orEmpty(); day = person?.day?.toString().orEmpty(); month = person?.month?.toString().orEmpty()
-        year = person?.year?.toString().orEmpty(); comment = person?.comment.orEmpty(); error = ""; editing = true
+        error = ""; editing = true
     }
     LaunchedEffect(request,people) { if (request == "birthday") { if (!editing) open(null); consumeAdd() } else if(request.startsWith("open:b:")) people.firstOrNull{it.id==request.removePrefix("open:b:")}?.let{query="";open(it);consumeAdd()} }
     BackHandler(enabled= !busy) { if(editing) editing=false else back() }
@@ -61,12 +59,12 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
         if (editing) {
             item {
                 EditorHeader("День рождения", busy, name.isNotBlank(), { editing = false }) {
-                    val date = runCatching { LocalDate.of(if (year.isBlank()) 2000 else year.toInt(), month.toInt(), day.toInt()) }.getOrNull()
-                    if (date == null || (year.isNotBlank() && (date.year < 1 || date.isAfter(today)))) error = "Проверь дату рождения"
+                    val date = runCatching { LocalDate.of(2000, month.toInt(), day.toInt()) }.getOrNull()
+                    if (date == null) error = "Проверь дату рождения"
                     else {
                         busy = true
                         scope.launch {
-                            try { dao.save(Birthday(id, name.trim(), date.monthValue, date.dayOfMonth, year.toIntOrNull(), comment)); ReminderWorker.refresh(context); editing = false; error = "" }
+                            try { dao.save(Birthday(id, name.trim(), date.monthValue, date.dayOfMonth, null, "")); ReminderWorker.refresh(context); editing = false; error = "" }
                             catch (e: Exception) { error = "Не удалось сохранить" }
                             finally { busy = false }
                         }
@@ -79,8 +77,6 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
                 OutlinedTextField(day, { day = it.filter(Char::isDigit).take(2) }, label = { Text("День") }, modifier = Modifier.weight(1f))
                 OutlinedTextField(month, { month = it.filter(Char::isDigit).take(2) }, label = { Text("Месяц") }, modifier = Modifier.weight(1f))
             } }
-            item { OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Год (необязательно)") }) }
-            item { OutlinedTextField(comment, { comment = it }, trailingIcon = { VoiceInput { spoken -> comment = if (comment.isBlank()) spoken else comment + " " + spoken } }, label = { Text("Комментарий") }, modifier = Modifier.fillMaxWidth()) }
         } else {
             item { PlannerButton(onClick = { open(null) }) { Text("Добавить день рождения") } }
             item { OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, modifier = Modifier.fillMaxWidth(), trailingIcon={VoiceInput{query=it}}) }
@@ -91,7 +87,7 @@ fun BirthdayScreen(dao: BirthdayDao, back: () -> Unit, request: String = "", con
                 OutlinedButton(onClick = { open(person) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
                         Text(person.name, style = MaterialTheme.typography.titleMedium)
-                        Text(next.toString() + (person.year?.let { " · исполнится " + (next.year - it) } ?: ""))
+                        Text(next.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.forLanguageTag("ru"))))
                     }
                 }
                 TrashButton(person.name) { trash, now -> trash.trashBirthday(person.id, now) }
