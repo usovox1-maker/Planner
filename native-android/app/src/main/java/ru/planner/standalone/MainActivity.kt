@@ -5,7 +5,6 @@ import android.content.Intent
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,8 +75,7 @@ private val sections = listOf("План", "Покупки", "Заметки", "�
 fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: RecipeDao, movies: MovieDao, birthdays: BirthdayDao, sharedUrl: String, consumeShare: () -> Unit, widgetRequest: String = "", consumeWidget: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember { AppearanceSettings(context) }
-    val systemDark = isSystemInDarkTheme()
-    val dark = when (settings.theme) { "light" -> false; "dark" -> true; else -> systemDark }
+    val dark = settings.theme == "dark"
     val density = androidx.compose.ui.platform.LocalDensity.current
     val adjusted = androidx.compose.ui.unit.Density(density.density, if (settings.scale == 0) density.fontScale else settings.scale / 100f)
     val colors = plannerColors(dark)
@@ -214,6 +212,7 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
         }
     }
     var showDone by rememberSaveable { mutableStateOf(false) }
+    var expandedDays by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val flow = remember(day) { dao.observe(day) }
     val tasks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
     val people by remember(birthdays) { birthdays.observe() }.collectAsStateWithLifecycle(emptyList())
@@ -324,24 +323,30 @@ private fun Plan(dao: TaskDao, birthdays: BirthdayDao, wide: Boolean, contentWid
         LazyColumn(modifier=Modifier.testTag("plan-tasks"), state = planScroll, contentPadding = PaddingValues(top = 8.dp, bottom = 84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "header") { header() }
             if(mode=="month") item("calendar"){PlannerCard{calendar()}; Text("Нажмите на дату, чтобы открыть дела этого дня.")}
-            if(mode=="month") {
-                items(monthTasks.groupBy{it.day}.toList(),key={"month:"+it.first}){(date,entries)->
-                    PlannerCard{Text(date,style=MaterialTheme.typography.titleMedium);sorted(entries).forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{day=t.day;selectMode("day");editingId=t.id})}}
-                }
-            }
             if(mode=="week") {
                 (0..6).forEach { offset ->
                     val date=weekStart.plusDays(offset.toLong())
+                    val entries=sorted(weekTasks.filter{it.day==date.toString()})
+                    val expanded=date.toString() in expandedDays
                     item("week-$date"){PlannerCard{
-                        Row(verticalAlignment=Alignment.CenterVertically){
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                expandedDays = if (expanded) expandedDays - date.toString() else expandedDays + date.toString()
+                            }.padding(vertical=6.dp),
+                            verticalAlignment=Alignment.CenterVertically
+                        ){
                             Text(date.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM",java.util.Locale.forLanguageTag("ru"))),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                            Text("${entries.count{!it.completed}} дел")
+                            Spacer(Modifier.width(8.dp))
+                            Text(if(expanded) "⌃" else "⌄")
                             TextButton(onClick={day=date.toString();selectMode("day");initialTime="";editingId=""}){Text("+")}
                         }
                         Holidays.names(date).forEach{Text(it,color=MaterialTheme.colorScheme.error)}
                         people.filter{BirthdayDates.occurrence(it,date.year)==date}.forEach{Text("День рождения: "+it.name)}
-                        val entries=sorted(weekTasks.filter{it.day==date.toString()})
-                        if(entries.isEmpty())Text("Нет дел")
-                        entries.forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{day=t.day;selectMode("day");editingId=t.id})}
+                        if(expanded) {
+                            if(entries.isEmpty()) Text("Нет дел")
+                            entries.forEach{t->TaskRow(t,{scope.launch{dao.complete(t.id,it);ReminderWorker.refresh(context)}},{day=t.day;selectMode("day");editingId=t.id})}
+                        }
                     }}
                 }
             } else if(mode=="day" && hours) {
