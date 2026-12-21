@@ -113,7 +113,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     val groups by remember(dao) { dao.groups() }.collectAsStateWithLifecycle(emptyList())
     val context = LocalContext.current
     LaunchedEffect(dao) {
-        runCatching {
+        val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
+        if (!seedPrefs.getBoolean("seeded", false)) runCatching {
             val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
             val root = org.json.JSONObject(catalogText)
             val all = mutableListOf<Recipe>()
@@ -142,7 +143,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             readEntries("sauces")
             val seededGroups = groupTitles.map { title -> RecipeGroup("chester-group-" + title.hashCode().toUInt().toString(16), title) }
             withContext(Dispatchers.IO) { dao.seedChesterIfEmpty(seededGroups, all) }
-        }.onFailure { message = "Не удалось загрузить каталог Chester: ${it.message?.take(100).orEmpty()}" }
+        }.onSuccess { seedPrefs.edit().putBoolean("seeded", true).apply() }
+            .onFailure { message = "Не удалось загрузить каталог Chester: ${it.message?.take(100).orEmpty()}" }
     }
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var importUrl by rememberSaveable { mutableStateOf("") }
