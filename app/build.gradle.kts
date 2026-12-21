@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "ru.planner.standalone"
+    namespace = "ru.planner.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "ru.planner.standalone"
+        applicationId = "ru.planner.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
