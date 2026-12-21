@@ -45,24 +45,6 @@ interface MovieDao {
 }
 
 @Composable
-fun NotesHome(notes: NoteDao, movies: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, films: Boolean = false, chooseFilms:(Boolean)->Unit={}, onEditorState:(Boolean)->Unit={}) {
-    LaunchedEffect(request) { when { request=="movie" || request.startsWith("open:m:")->chooseFilms(true); request=="note" || request.startsWith("open:n:")->chooseFilms(false); request=="show-movies"->{chooseFilms(true);consumeAdd()};request=="show-notes"->{chooseFilms(false);consumeAdd()} } }
-    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    Column {
-        Row {
-            FilterChip(!films, { chooseFilms(false) }, label = { Text("Заметки") })
-            Spacer(Modifier.width(8.dp))
-            FilterChip(films, { chooseFilms(true) }, label = { Text("Фильмы") })
-        }
-        Box(Modifier.weight(1f)) {
-            holder.SaveableStateProvider(films) {
-                if (films) Movies(movies, wide, request, consumeAdd,onEditorState) else Notes(notes, wide, request, consumeAdd,onEditorState)
-            }
-        }
-    }
-}
-
-@Composable
 fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}) {
     val movies by remember(dao) { dao.movies() }.collectAsStateWithLifecycle(emptyList())
     val statuses = listOf("Хочу посмотреть", "Смотрю", "Просмотрено")
@@ -252,7 +234,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 } }
                 item { OutlinedTextField(query,{query=it},label={Text("Поиск фильмов")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput{query=it}},singleLine=true) }
                 item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f)){Text("Импорт по ссылке")}
+                    PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f).testTag("movie-import-link")){Text("Импорт по ссылке")}
                     OutlinedButton(enabled=!editing&&!busy,onClick={searchQuery=query;searchOpen=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Найти фильм или сериал")}
                     OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить")}
                 } }

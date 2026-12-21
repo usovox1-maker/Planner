@@ -91,28 +91,22 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
     }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var cycleDots by remember { mutableStateOf(emptySet<LocalDate>()) }
-    var remindedDate by remember { mutableStateOf<LocalDate?>(null) }
     LaunchedEffect(selected) {
         if(selected != 4) {
             val today=LocalDate.now()
             val projection=withContext(Dispatchers.IO){runCatching{cycleProjection(context.applicationContext,today)}.getOrDefault(CycleProjection())}
             cycleDots=projection.dates
-            if(projection.remind && remindedDate!=today){
-                remindedDate=today
-                android.widget.Toast.makeText(context,"Проверьте личный календарь",android.widget.Toast.LENGTH_LONG).show()
-            }
         } else cycleDots=emptySet()
     }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sharedUrl) { if (sharedUrl.isNotBlank()) { selected = 3; searchOpen = false } }
     var addMenu by remember { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf("") }
-    var filmsSelected by rememberSaveable { mutableStateOf(false) }
     val consumeAdd = { request = "" }
     val editorStates = remember { mutableStateMapOf<Int,Boolean>() }
     fun add(kind: String) {
         searchOpen = false
-        selected = when(kind) { "task" -> 0; "purchase" -> 1; "note","movie" -> 2; "recipe" -> 3; else -> 4 }
+        selected = when(kind) { "task" -> 0; "purchase" -> 1; "note" -> 2; "recipe" -> 3; else -> 4 }
         request = kind
         addMenu = false
     }
@@ -143,7 +137,7 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 }
             }
         }, floatingActionButton = {
-            if (!searchOpen && selected in 1..3 && editorStates[selected] != true) QuickAddButton({ add(if(selected==2 && filmsSelected) "movie" else listOf("task","purchase","note","recipe")[selected]) }, { addMenu = true })
+            if (!searchOpen && selected in 1..3 && editorStates[selected] != true) QuickAddButton({ add(listOf("task","purchase","note","recipe")[selected]) }, { addMenu = true })
             else if (!searchOpen && selected == 4 && editorStates[4] != true) QuickAddButton({ addMenu = true }, { addMenu = true })
         }, bottomBar = {
             NavigationBar(containerColor = colors.surface, contentColor = colors.onSurface, tonalElevation = 0.dp) { settings.order.filter { it == 4 || it !in settings.hidden }.forEach { i ->
@@ -175,15 +169,15 @@ fun Planner(dao: TaskDao, shopping: ShoppingDao, notes: NoteDao, recipes: Recipe
                 }, confirmButton = { TextButton(onClick = { addMenu = false }) { Text("Отмена") } })
                 if (searchOpen) GlobalSearch(dao, shopping, notes, recipes, movies, birthdays, { searchOpen = false }) { entry ->
                     searchOpen = false
-                    selected = when(entry.section) { "План" -> 0; "Покупки" -> 1; "Заметки", "Фильмы" -> 2; "Рецепты" -> 3; else -> 4 }
+                    selected = when(entry.section) { "План" -> 0; "Покупки" -> 1; "Заметки" -> 2; "Рецепты" -> 3; else -> 4 }
                     request = "open:" + entry.id
                 }
                 else sectionState.SaveableStateProvider(selected) {
                     if (selected == 0) Plan(dao, birthdays, wide, contentWide, request, consumeAdd, { addMenu = true },cycleDots,shopping){ id->selected=1;request=if(id.startsWith("purchase:"))id else "open:l:"+id }
                     else if (selected == 1) Shopping(shopping, request, consumeAdd, contentWide) { editorStates[1] = it }
-                    else if (selected == 2) NotesHome(notes, movies, contentWide, request, consumeAdd, filmsSelected, { filmsSelected = it }, { editorStates[2] = it })
+                    else if (selected == 2) Notes(notes, contentWide, request, consumeAdd, { editorStates[2] = it })
                     else if (selected == 3) Recipes(recipes, shopping, contentWide, sharedUrl, consumeShare, request, consumeAdd, { editorStates[3] = it }, { id -> selected=1; request="open:l:"+id })
-                    else CycleMenu(birthdays, settings, { selected = it }, request, consumeAdd) { editorStates[4] = it }
+                    else CycleMenu(birthdays, movies, contentWide, settings, { selected = it }, request, consumeAdd) { editorStates[4] = it }
                 }
                 }
                 }

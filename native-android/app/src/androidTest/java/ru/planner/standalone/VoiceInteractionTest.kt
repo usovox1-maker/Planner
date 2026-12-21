@@ -138,7 +138,7 @@ class VoiceInteractionTest {
         val registry = withSpeechRegistry()
         section(0); compose.onNodeWithTag("quick-add").performClick(); dictate(registry,"планголос"); click("Отмена")
         section(1); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
-        section(2); dictate(registry,"заметкиголос"); click("Фильмы"); dictate(registry,"фильмголос")
+        section(2); dictate(registry,"заметкиголос"); section(4); click("Фильмы"); dictate(registry,"фильмголос")
         section(3); dictate(registry,"рецептголос")
         section(4); click("Дни рождения"); click("Добавить день рождения"); dictate(registry,"деньголос"); click("Отмена")
         assertEquals(6,registry.launches)

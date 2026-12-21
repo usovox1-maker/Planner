@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 class NavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private fun click(text: String) {
-        val destination = listOf("План","Покупки","Заметки","Рецепты","Меню").indexOf(text)
+        val destination = listOf("План","Покупки","Заметки","Рецепты","Ещё").indexOf(text)
         if(destination >= 0 && compose.onAllNodesWithTag("nav-$destination").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("nav-$destination").performClick()
         else compose.onNode(hasText(text) and hasClickAction()).performClick()
     }
@@ -40,7 +40,7 @@ class NavigationTest {
         }
     }
     @Test fun menuAndTrashNavigate() {
-        click("Меню")
+        click("Ещё")
         click("Корзина")
         compose.onNodeWithText("Записи хранятся 30 дней").assertExists()
     }
@@ -93,6 +93,7 @@ class NavigationTest {
     }
     @Test fun noteEditorAndRecipeImportDialog() {
         click("Заметки")
+        compose.onNodeWithText("Фильмы").assertDoesNotExist()
         compose.onNodeWithText("Новая папка").assertDoesNotExist()
         compose.onNodeWithText("Все заметки").assertDoesNotExist()
         click("Новая заметка")
@@ -112,12 +113,12 @@ class NavigationTest {
         compose.onNodeWithText("Импорт по ссылке").assertExists()
     }
     @Test fun movieAndBirthdayEditorsCancel() {
-        click("Заметки")
+        click("Ещё")
         click("Фильмы")
-        click("Добавить фильм")
+        click("Добавить")
         compose.onAllNodesWithTag("voice-input").onFirst().assertExists()
         click("Отмена")
-        click("Меню")
+        click("Назад")
         click("Дни рождения")
         click("Добавить день рождения")
         field("Имя", "Тест")
@@ -128,7 +129,8 @@ class NavigationTest {
         click("Назад")
         click("Настройки оформления")
         click("Тёмная")
-        click("Системная")
+        compose.onNodeWithText("Системная").assertDoesNotExist()
+        click("Светлая")
         click("Назад")
         click("Цикл · защищённый раздел")
         compose.onNodeWithText("PIN-код").assertExists()
@@ -162,18 +164,18 @@ class NavigationTest {
         compose.onNodeWithTag("shopping-products").assertExists()
     }
     @Test fun movieQuickAddAndViewSwitch() {
-        click("Заметки")
+        click("Ещё")
         click("Фильмы")
         compose.onNodeWithText("Все фильмы").assertDoesNotExist()
         compose.onNodeWithText("Новый жанр").assertDoesNotExist()
         click("Галерея")
         click("Список")
-        compose.onNodeWithTag("quick-add").performClick()
+        click("Добавить")
         compose.onNodeWithText("Карточка фильма").assertExists()
         click("Отмена")
     }
     @Test fun movieImportActionIsVisibleAndValidatesLink() {
-        click("Заметки")
+        click("Ещё")
         click("Фильмы")
         compose.onNodeWithTag("movie-import-link").assertIsDisplayed().performClick()
         compose.onNodeWithText("Импорт фильма по ссылке").assertExists()
