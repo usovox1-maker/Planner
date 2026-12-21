@@ -263,11 +263,25 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         }
                     }
                     withContext(Dispatchers.IO) {
-                        imported.forEach { recipeId ->
-                            dao.recipeById(recipeId)?.let { recipe -> dao.save(recipe.copy(photo = recipeId)) }
+                        imported.forEach { photoId ->
+                            val recipeId = photoId.substringBefore("-step-")
+                            dao.recipeById(recipeId)?.let { recipe ->
+                                if (photoId == recipeId) {
+                                    dao.save(recipe.copy(photo = recipeId))
+                                } else {
+                                    val step = photoId.substringAfter("-step-").toIntOrNull()
+                                    if (step != null) {
+                                        val stepPhotos = org.json.JSONObject(recipe.stepPhotos)
+                                            .put(step.toString(), photoId).toString()
+                                        dao.save(recipe.copy(stepPhotos = stepPhotos))
+                                    }
+                                }
+                            }
                         }
                     }
-                    photoPackMessage = "Загружено фотографий Chester: ${imported.size}"
+                    val mainCount = imported.count { "-step-" !in it }
+                    val stepCount = imported.size - mainCount
+                    photoPackMessage = "Загружено фото Chester: $mainCount основных и $stepCount пошаговых"
                 } catch (e: Exception) {
                     photoPackMessage = "Не удалось загрузить фото: ${e.message?.take(120).orEmpty()}"
                 } finally {
