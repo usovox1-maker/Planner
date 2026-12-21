@@ -39,17 +39,18 @@ import java.util.UUID
 data class RecipeGroup(@PrimaryKey val id: String, val title: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0)
 
 @Entity(tableName = "recipes", foreignKeys = [ForeignKey(entity = RecipeGroup::class, parentColumns = ["id"], childColumns = ["groupId"], onDelete = ForeignKey.SET_NULL)], indices = [Index("groupId")])
-data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "'{}'") val stepPhotos: String = "{}")
+data class Recipe(@PrimaryKey val id: String, val groupId: String?, val title: String, val ingredients: String, val steps: String, val servings: String, val duration: String, val photo: String, val source: String, @ColumnInfo(defaultValue = "0") val deletedAt: Long = 0, @ColumnInfo(defaultValue = "'{}'") val stepPhotos: String = "{}", @ColumnInfo(defaultValue = "''") val sauce: String = "", @ColumnInfo(defaultValue = "0") val isFavorite: Boolean = false)
 
 @Dao
 interface RecipeDao {
-    @Query("SELECT * FROM recipes WHERE deletedAt = 0 ORDER BY title")
+    @Query("SELECT * FROM recipes WHERE deletedAt = 0 ORDER BY isFavorite DESC, title")
     fun recipes(): Flow<List<Recipe>>
     @Query("SELECT * FROM recipe_groups WHERE deletedAt = 0 ORDER BY title")
     fun groups(): Flow<List<RecipeGroup>>
     @Insert suspend fun addGroup(group: RecipeGroup)
     @Query("UPDATE recipe_groups SET title = :title WHERE id = :id AND deletedAt = 0") suspend fun renameGroup(id:String,title:String)
     @Upsert suspend fun save(recipe: Recipe)
+    @Query("UPDATE recipes SET isFavorite = :favorite WHERE id = :id AND deletedAt = 0") suspend fun setFavorite(id: String, favorite: Boolean)
 }
 
 /** Decode only a small local thumbnail; never download a second copy of the recipe photo. */
@@ -135,6 +136,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var title by rememberSaveable { mutableStateOf("") }
     var ingredients by rememberSaveable { mutableStateOf("") }
     var steps by rememberSaveable { mutableStateOf("") }
+    var sauce by rememberSaveable { mutableStateOf("") }
     var servings by rememberSaveable { mutableStateOf("") }
     var duration by rememberSaveable { mutableStateOf("") }
     var photo by rememberSaveable { mutableStateOf("") }
@@ -187,6 +189,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
         title = recipe?.title ?: ""
         ingredients = recipe?.ingredients ?: ""
         steps = recipe?.steps ?: ""
+        sauce = recipe?.sauce ?: ""
         servings = recipe?.servings ?: ""
         duration = recipe?.duration ?: ""
         photo = recipe?.photo ?: ""
@@ -348,7 +351,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         error = "Такой рецепт уже существует"
                         return
                     }
-                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim(), stepPhotos = stepPhotos)
+                    val recipe = Recipe(id, groupId, title.trim(), ingredients, steps, servings, duration, photo, source.trim(), stepPhotos = stepPhotos, sauce = sauce, isFavorite = recipes.firstOrNull { it.id == id }?.isFavorite ?: false)
                     busy = true
                     scope.launch { try { dao.save(recipe); editing = false; error = "" } catch (e: Exception) { error = "Не удалось сохранить рецепт" } finally { busy = false } }
     }
@@ -377,6 +380,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { OutlinedTextField(ingredients, { ingredients = it }, trailingIcon = { VoiceInput { spoken -> ingredients = if (ingredients.isBlank()) spoken else ingredients + " " + spoken } }, label = { Text("Ингредиенты: продукт; количество; единица") }, minLines = 4, modifier = Modifier.fillMaxWidth()) }
             item { Text("Например: Мука; 500; г") }
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(sauce, { sauce = it }, label = { Text("Соусы, заправки и дополнения") }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }, trailingIcon = { VoiceInput { servings = it } }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }, trailingIcon = { VoiceInput { duration = it } }) }
             item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }
             item { FilterChip(groupId == null, { groupId = null }, label = { Text("Без группы") }) }
