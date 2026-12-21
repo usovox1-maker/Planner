@@ -56,7 +56,7 @@ fun BackupScreen(back: () -> Unit) {
             } catch (e: CancellationException) { throw e }
             catch (e: SecurityException) { message = "Не удалось подтвердить PIN или сохранить файл" }
             catch (e: Exception) { message = "Не удалось создать копию. Проверьте доступ к файлу, медиа и размер данных." }
-            finally { secret.fill('\\u0000'); busy = false }
+            finally { secret.fill('\u0000'); busy = false }
         }
     }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { execute(it) }
