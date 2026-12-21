@@ -30,6 +30,11 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (context.getSharedPreferences("plan_settings", Context.MODE_PRIVATE).getBoolean("auto_move_overdue", false)) db.tasks().moveOverdue(today.toString())
             val settings = context.getSharedPreferences("reminder_settings", Context.MODE_PRIVATE)
             val birthdayTime = runCatching { LocalTime.parse(settings.getString("birthday_time", "09:00")) }.getOrDefault(LocalTime.of(9, 0))
+            val notificationSettings = context.getSharedPreferences("notification_preferences", Context.MODE_PRIVATE)
+            val tasksEnabled = notificationSettings.getBoolean("tasks_enabled", true)
+            val birthdaysEnabled = notificationSettings.getBoolean("birthdays_enabled", true)
+            val soundEnabled = notificationSettings.getBoolean("sound_enabled", true)
+            val popupsEnabled = notificationSettings.getBoolean("popups_enabled", true)
             db.tasks().materialize(today.toString(), today.plusDays(2).toString())
             val pending = db.tasks().reminderTasks(today.toString(),today.plusDays(2).toString())
             val nowDate= today.atTime(now)
@@ -37,18 +42,14 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 runCatching { task to LocalDate.parse(task.day).atTime(LocalTime.parse(task.time)).minusMinutes(task.remindMinutes.toLong()) }.getOrNull()
             }
             val future=schedule.map{it.second}.filter{it.isAfter(nowDate)}.toMutableList()
-            if (birthdayTime.isAfter(now)) future.add(today.atTime(birthdayTime))
+            if (birthdaysEnabled && birthdayTime.isAfter(now)) future.add(today.atTime(birthdayTime))
             ReminderAlarm.next(context, minOf(future.minOrNull() ?: today.plusDays(1).atStartOfDay(),today.plusDays(1).atStartOfDay()))
             PlannerWidgets.refresh(context)
             val manager = context.getSystemService(NotificationManager::class.java)
-            val notificationSettings = context.getSharedPreferences("notification_preferences", Context.MODE_PRIVATE)
-            val tasksEnabled = notificationSettings.getBoolean("tasks_enabled", true)
-            val birthdaysEnabled = notificationSettings.getBoolean("birthdays_enabled", true)
-            val soundEnabled = notificationSettings.getBoolean("sound_enabled", true)
-            val popupsEnabled = notificationSettings.getBoolean("popups_enabled", true)
             val channelId = "planner_reminders_s${if (soundEnabled) 1 else 0}_p${if (popupsEnabled) 1 else 0}"
             val importance = when { popupsEnabled -> NotificationManager.IMPORTANCE_HIGH; soundEnabled -> NotificationManager.IMPORTANCE_DEFAULT; else -> NotificationManager.IMPORTANCE_LOW }
-            val channel = NotificationChannel(channelId, "Напоминания", importance).apply {
+            val channelName = when { soundEnabled && popupsEnabled -> "Напоминания · звук и всплывающие"; soundEnabled -> "Напоминания · звук"; popupsEnabled -> "Напоминания · без звука"; else -> "Напоминания · тихие" }
+            val channel = NotificationChannel(channelId, channelName, importance).apply {
                 setSound(if (soundEnabled) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) else null, null)
                 enableVibration(popupsEnabled)
             }
