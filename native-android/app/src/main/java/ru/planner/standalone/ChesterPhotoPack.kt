@@ -8,7 +8,7 @@ import java.io.RandomAccessFile
 import java.util.zip.ZipInputStream
 
 /**
- * Imports the first-page Chester photos from a user-selected ZIP.
+ * Imports main and per-step Chester photos from a user-selected ZIP.
  * Entry names are allow-listed; archive paths are never used as filesystem paths.
  */
 object ChesterPhotoPack {
@@ -39,7 +39,7 @@ object ChesterPhotoPack {
                     val match = photoEntry.matchEntire(entry.name)
                     val id = match?.groupValues?.getOrNull(1)
                     val recipeId = id?.substringBefore("-step-")
-                    if (id != null && recipeId in validRecipeIds) {
+                    if (id != null && recipeId != null && recipeId in validRecipeIds) {
                         require(id !in imported) { "Повтор фото для $id" }
                         val temporary = File(destination, ".$id.part")
                         try {
