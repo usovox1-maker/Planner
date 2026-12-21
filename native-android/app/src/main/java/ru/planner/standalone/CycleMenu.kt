@@ -25,36 +25,57 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CycleMenu(birthdays: BirthdayDao, settings: AppearanceSettings, navigate: (Int) -> Unit, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}) {
+fun CycleMenu(birthdays: BirthdayDao, movies: MovieDao, wide: Boolean, settings: AppearanceSettings, navigate: (Int) -> Unit, request: String = "", consumeAdd: () -> Unit = {}, onEditorState:(Boolean)->Unit={}) {
     var planSettingsOpen by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf(false) }
     var birthdayOpen by remember { mutableStateOf(false) }
+    var moviesOpen by remember { mutableStateOf(false) }
     var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
     var backupOpen by remember { mutableStateOf(false) }
     var privateTrashOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(request) { if (request in listOf("birthday","show-birthdays") || request.startsWith("open:b:")) { planSettingsOpen=false; settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; birthdayOpen=true; if(request=="show-birthdays")consumeAdd() } }
-    ReportEditorState(planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen,onEditorState)
-    BackHandler(enabled = planSettingsOpen || opened || birthdayOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen) { when { planSettingsOpen -> planSettingsOpen=false; privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; else -> opened=false } }
+    var appSecurityOpen by remember { mutableStateOf(false) }
+    var notificationSettingsOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(request) {
+        if (request in listOf("birthday","show-birthdays","movie","show-movies") || request.startsWith("open:b:") || request.startsWith("open:m:")) {
+            planSettingsOpen=false; settingsOpen=false; opened=false; trashOpen=false; backupOpen=false; privateTrashOpen=false; appSecurityOpen=false; notificationSettingsOpen=false
+            moviesOpen = request in listOf("movie","show-movies") || request.startsWith("open:m:")
+            birthdayOpen = !moviesOpen
+            if(request in listOf("show-birthdays","show-movies")) consumeAdd()
+        }
+    }
+    ReportEditorState(planSettingsOpen || opened || birthdayOpen || moviesOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen || appSecurityOpen || notificationSettingsOpen,onEditorState)
+    BackHandler(enabled = planSettingsOpen || opened || birthdayOpen || moviesOpen || settingsOpen || trashOpen || backupOpen || privateTrashOpen || appSecurityOpen || notificationSettingsOpen) { when { notificationSettingsOpen -> notificationSettingsOpen=false; appSecurityOpen -> appSecurityOpen=false; planSettingsOpen -> planSettingsOpen=false; privateTrashOpen -> privateTrashOpen=false; backupOpen -> backupOpen=false; trashOpen -> trashOpen=false; settingsOpen -> settingsOpen=false; birthdayOpen -> birthdayOpen=false; moviesOpen -> moviesOpen=false; else -> opened=false } }
     if (planSettingsOpen) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { TextButton(onClick={planSettingsOpen=false}){Text("Назад")}; Text("Настройки плана",style=MaterialTheme.typography.titleLarge); PlanPreferences() }
     else if (backupOpen) BackupScreen { backupOpen = false }
     else if (privateTrashOpen) CycleGate({ privateTrashOpen = false }, true)
+    else if (appSecurityOpen) AppSecuritySettings { appSecurityOpen = false }
+    else if (notificationSettingsOpen) NotificationSettings { notificationSettingsOpen = false }
     else if (trashOpen) TrashScreen(PlannerDb.get(LocalContext.current).trash(), { trashOpen = false }, { privateTrashOpen = true })
     else if (settingsOpen) AppearanceScreen(settings) { settingsOpen = false }
     else if (birthdayOpen) BirthdayScreen(birthdays, { birthdayOpen = false }, request, consumeAdd)
+    else if (moviesOpen) Column(Modifier.fillMaxSize()) {
+        TextButton(onClick = { moviesOpen = false }) { Text("Назад") }
+        Box(Modifier.weight(1f)) { Movies(movies, wide, request, consumeAdd) }
+    }
     else if (opened) CycleGate({ opened = false })
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=8.dp,bottom=84.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text("Меню", style = MaterialTheme.typography.titleLarge)
+        Text("Ещё", style = MaterialTheme.typography.titleLarge)
+        PlannerCard {
+        OutlinedButton(onClick = { moviesOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Фильмы") }
+        OutlinedButton(onClick = { birthdayOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Дни рождения") }
+        OutlinedButton(onClick = { opened = true }, modifier = Modifier.fillMaxWidth()) { Text("Цикл · защищённый раздел") }
+        }
         PlannerCard { Text("Настройки и данные",style=MaterialTheme.typography.titleMedium)
         OutlinedButton(onClick = { backupOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Резервная копия") }
         OutlinedButton(onClick = { trashOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Корзина") }
         OutlinedButton(onClick = { planSettingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки плана") }
         OutlinedButton(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Настройки оформления") }
+        OutlinedButton(onClick = { appSecurityOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Защита приложения") }
+        OutlinedButton(onClick = { notificationSettingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Уведомления") }
         settings.order.filter { it in settings.hidden }.forEach { index ->
             OutlinedButton(onClick = { navigate(index) }, modifier = Modifier.fillMaxWidth()) { Text(AppearanceSettings.names[index]) }
         }
-        OutlinedButton(onClick = { birthdayOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Дни рождения") }
-        OutlinedButton(onClick = { opened = true }, modifier = Modifier.fillMaxWidth()) { Text("Цикл · защищённый раздел") }
         }
         PlannerCard { Text("Приложение",style=MaterialTheme.typography.titleMedium); UpdateCheck() }
     }

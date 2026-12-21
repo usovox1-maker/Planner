@@ -10,6 +10,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.*
@@ -52,7 +60,8 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
     var id by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
-    var folderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectionStart by rememberSaveable { mutableIntStateOf(0) }
+    var selectionEnd by rememberSaveable { mutableIntStateOf(0) }
     var error by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -60,9 +69,24 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         id = note?.id ?: UUID.randomUUID().toString()
         title = note?.title ?: ""
         body = note?.body ?: ""
-        folderId = note?.folderId
+        selectionStart = body.length; selectionEnd = body.length
         editing = true
     }
+    fun wrapSelection(marker: String) {
+        val start = minOf(selectionStart, selectionEnd).coerceIn(0, body.length)
+        val end = maxOf(selectionStart, selectionEnd).coerceIn(start, body.length)
+        val selected = body.substring(start, end)
+        body = body.replaceRange(start, end, marker + selected + marker)
+        selectionStart = start + marker.length
+        selectionEnd = if (selected.isEmpty()) selectionStart else selectionStart + selected.length
+    }
+    fun prefixLine(prefix: String) {
+        val start = body.lastIndexOf('\n', (selectionStart - 1).coerceAtLeast(0)) + 1
+        body = body.substring(0, start) + prefix + body.substring(start)
+        selectionStart += prefix.length
+        selectionEnd += prefix.length
+    }
+
     LaunchedEffect(request, notes) { if (request == "note") { if (!editing) open(null); consumeAdd() } else if (request.startsWith("open:n:")) notes.firstOrNull { it.id == request.removePrefix("open:n:") }?.let { query = ""; open(it); consumeAdd() } }
     BackHandler(enabled = editing && !saving) { editing = false }
     ReportEditorState(editing,onEditorState)
@@ -81,7 +105,7 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable(enabled = !editing) { open(note) }) {
                             Text((if(note.pinned) "📌 " else "")+note.title.ifBlank { "Без названия" }, style=MaterialTheme.typography.titleMedium)
-                            Text(note.body,maxLines=2)
+                            Text(noteMarkdown(note.body),maxLines=2)
                         }
                         var menu by remember { mutableStateOf(false) }
                         Box {
@@ -106,14 +130,28 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
     val editor: @Composable () -> Unit = {
         if (editing) Column(Modifier.fillMaxSize()) {
             EditorHeader("Редактор заметки", saving, title.isNotBlank() || body.isNotBlank(), { editing = false }) {
-                val existing = notes.firstOrNull { it.id == id }; val note = Note(id, folderId, title.trim(), body, System.currentTimeMillis(), pinned=existing?.pinned ?: false, position=existing?.position ?: System.currentTimeMillis())
+                val existing = notes.firstOrNull { it.id == id }; val note = Note(id, null, title.trim(), body, System.currentTimeMillis(), pinned=existing?.pinned ?: false, position=existing?.position ?: System.currentTimeMillis())
                 saving = true
                 scope.launch { try { dao.save(note); editing = false; error = false } catch (e: Exception) { error = true } finally { saving = false } }
             }
             if (error) Text("Не удалось сохранить", color = MaterialTheme.colorScheme.error)
             LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { OutlinedTextField(title, { title = it }, trailingIcon = { VoiceInput { spoken -> title = if (title.isBlank()) spoken else title + " " + spoken } }, label = { Text("Заголовок") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(body, { body = it }, trailingIcon = { VoiceInput { spoken -> body = if (body.isBlank()) spoken else body + " " + spoken } }, label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { wrapSelection("**") }) { Text("Ж") }
+                    OutlinedButton(onClick = { wrapSelection("*") }) { Text("К") }
+                    OutlinedButton(onClick = { prefixLine("## ") }) { Text("Заголовок") }
+                    OutlinedButton(onClick = { prefixLine("- ") }) { Text("•") }
+                    OutlinedButton(onClick = { prefixLine("1. ") }) { Text("1.") }
+                }
+            }
+            item { OutlinedTextField(
+                value = TextFieldValue(body, TextRange(selectionStart.coerceIn(0, body.length), selectionEnd.coerceIn(0, body.length))),
+                onValueChange = { value -> body = value.text; selectionStart = value.selection.start; selectionEnd = value.selection.end },
+                trailingIcon = { VoiceInput { spoken -> body = if (body.isBlank()) spoken else body + " " + spoken; selectionStart = body.length; selectionEnd = body.length } },
+                label = { Text("Текст") }, minLines = 5, modifier = Modifier.fillMaxWidth()
+            ) }
             }
         }
     }
@@ -121,4 +159,26 @@ fun Notes(dao: NoteDao, wide: Boolean, request: String = "", consumeAdd: () -> U
         Box(Modifier.weight(1f)) { listing() }
         Box(Modifier.weight(1f)) { editor() }
     } else if (editing) editor() else listing()
+}
+
+private fun noteMarkdown(source: String) = buildAnnotatedString {
+    source.lines().forEachIndexed { index, line ->
+        if (index > 0) append("\n")
+        when {
+            line.startsWith("## ") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp)) { append(line.removePrefix("## ")) }
+            line.startsWith("- ") -> { append("• "); append(line.removePrefix("- ")) }
+            else -> {
+                val pattern = Regex("""\*\*(.+?)\*\*|\*([^*]+)\*""")
+                var cursor = 0
+                pattern.findAll(line).forEach { match ->
+                    append(line.substring(cursor, match.range.first))
+                    val bold = match.groups[1]?.value
+                    if (bold != null) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(bold) }
+                    else withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(match.groups[2]?.value.orEmpty()) }
+                    cursor = match.range.last + 1
+                }
+                append(line.substring(cursor))
+            }
+        }
+    }
 }

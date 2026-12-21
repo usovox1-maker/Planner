@@ -65,6 +65,8 @@ interface TaskDao {
     suspend fun insert(task: Task)
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id AND deletedAt = 0")
     suspend fun complete(id: String, completed: Boolean)
+    @Query("UPDATE tasks SET originalDay = CASE WHEN originalDay = '' THEN day ELSE originalDay END, day = :newDay WHERE id = :id AND deletedAt = 0 AND completed = 0")
+    suspend fun moveUncompleted(id: String, newDay: String): Int
 }
 @Entity(tableName = "private_cycle_data")
 data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
@@ -72,7 +74,7 @@ data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
 @Entity(tableName = "pending_restore_preferences")
 data class PendingRestorePreferences(@PrimaryKey val id: Int, val json: String)
 
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 20, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 22, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
@@ -181,6 +183,15 @@ abstract class PlannerDb : RoomDatabase() {
             }, object : androidx.room.migration.Migration(19, 20) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE shopping_items ADD COLUMN recipeSources TEXT NOT NULL DEFAULT '[]'")
+                }
+            }, object : androidx.room.migration.Migration(20, 21) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE recipes ADD COLUMN sauce TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE recipes ADD COLUMN isFavorite INTEGER NOT NULL DEFAULT 0")
+                }
+            }, object : androidx.room.migration.Migration(21, 22) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE movies ADD COLUMN isSeries INTEGER NOT NULL DEFAULT 0")
                 }
             }).build().also { instance = it }
         }

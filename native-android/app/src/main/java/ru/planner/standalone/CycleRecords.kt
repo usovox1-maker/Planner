@@ -134,12 +134,11 @@ internal fun cycleProjection(context:Context,today:LocalDate):CycleProjection {
     if(!CycleSecurity(context).configured)return CycleProjection()
     val vault=CycleVault(context)
     val options=vault.options()
-    if(!options.showPlan && options.reminder<0)return CycleProjection()
+    if(!options.showPlan)return CycleProjection()
     val estimate=CycleStats.estimate(vault.read(),options,today)
-    val next=estimate.nextOnOrAfter(today)?:return CycleProjection()
+    if(estimate.nextOnOrAfter(today)==null)return CycleProjection()
     val dates=if(options.showPlan) (0..365).map{today.plusDays(it.toLong())}.filter{estimate.expected(it)}.toSet() else emptySet()
-    val remind=options.reminder>=0 && !today.isBefore(next.minusDays(options.reminder.toLong())) && !today.isAfter(next)
-    return CycleProjection(dates,remind)
+    return CycleProjection(dates)
 }
 
 @Composable

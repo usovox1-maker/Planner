@@ -198,7 +198,22 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
     LaunchedEffect(request, lists) {
         if(request.startsWith("open:p:")) { dao.findItem(request.removePrefix("open:p:"))?.let { selected=it.listId; showHistory=false;showSettings=false;storeMode=false;openProduct(it,it.listId) };consumeAdd() }
         else if(request.startsWith("open:l:") && lists.any{it.id==request.removePrefix("open:l:")}) { selected=request.removePrefix("open:l:");showHistory=false;showSettings=false;storeMode=false;productDialog=false;listDialog=false;voiceOpen=false;productQuery="";consumeAdd() }
-        else if (request == "purchase") { storeMode = false; showHistory = false; showSettings = false; openProduct(); consumeAdd() }
+        else if (request == "purchase-current") {
+            val date = java.time.LocalDate.now().toString()
+            val list = current ?: dao.dailyList(date) ?: ShoppingList(UUID.randomUUID().toString(), "Покупки", day = date).also { dao.addList(it) }
+            selected = list.id; storeMode = false; showHistory = false; showSettings = false
+            openProduct(listId = list.id); consumeAdd()
+        }
+        else if (request.startsWith("purchase:") || request == "purchase") {
+            val date = request.removePrefix("purchase:").takeIf { it != request }.orEmpty().ifBlank { java.time.LocalDate.now().toString() }
+            val list = dao.dailyList(date) ?: ShoppingList(UUID.randomUUID().toString(), "Покупки", day = date).also { dao.addList(it) }
+            selected = list.id; storeMode = false; showHistory = false; showSettings = false
+            openProduct(listId = list.id); consumeAdd()
+        } else if (lists.isEmpty()) {
+            val date = java.time.LocalDate.now().toString()
+            val list = dao.dailyList(date) ?: ShoppingList(UUID.randomUUID().toString(), "Покупки", day = date).also { dao.addList(it) }
+            selected = list.id
+        }
     }
     BackHandler(enabled = storeMode || showHistory || showSettings) { storeMode = false; showHistory = false; showSettings = false }
     fun execute(action: suspend () -> Unit) {
@@ -303,7 +318,7 @@ fun Shopping(dao: ShoppingDao, request: String = "", consumeAdd: () -> Unit = {}
             item{Text("Списки",style=MaterialTheme.typography.titleMedium)}
             items(lists,key={"list:"+it.id}) { list ->
                 PlannerCard { Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                    FilterChip(current?.id==list.id,{selected=list.id;productQuery=""},label={Text(listLabel(list))},modifier=Modifier.weight(1f))
+                    FilterChip(current?.id==list.id,{selected=list.id;productQuery=""},label={Text(listLabel(list))},modifier=Modifier.weight(1f).testTag("shopping-list-" + list.id))
                     RecordMenu(list.title,edit={listEditId=list.id;repeatId="";listTitle=list.title;listDate=list.day;addAfterList=false;listDialog=true},
                         repeat={listEditId="";repeatId=list.id;listTitle=list.title+" (копия)";listDate="";addAfterList=false;listDialog=true}){trash,now->trash.trashShoppingList(list.id,now);if(selected==list.id)selected=""}
                 } }

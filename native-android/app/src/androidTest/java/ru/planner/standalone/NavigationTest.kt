@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 class NavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private fun click(text: String) {
-        val destination = listOf("План","Покупки","Заметки","Рецепты","Меню").indexOf(text)
+        val destination = listOf("План","Покупки","Заметки","Рецепты","Ещё").indexOf(text)
         if(destination >= 0 && compose.onAllNodesWithTag("nav-$destination").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("nav-$destination").performClick()
         else compose.onNode(hasText(text) and hasClickAction()).performClick()
     }
@@ -40,7 +40,7 @@ class NavigationTest {
         }
     }
     @Test fun menuAndTrashNavigate() {
-        click("Меню")
+        click("Ещё")
         click("Корзина")
         compose.onNodeWithText("Записи хранятся 30 дней").assertExists()
     }
@@ -93,6 +93,7 @@ class NavigationTest {
     }
     @Test fun noteEditorAndRecipeImportDialog() {
         click("Заметки")
+        compose.onNodeWithText("Фильмы").assertDoesNotExist()
         compose.onNodeWithText("Новая папка").assertDoesNotExist()
         compose.onNodeWithText("Все заметки").assertDoesNotExist()
         click("Новая заметка")
@@ -112,12 +113,12 @@ class NavigationTest {
         compose.onNodeWithText("Импорт по ссылке").assertExists()
     }
     @Test fun movieAndBirthdayEditorsCancel() {
-        click("Заметки")
+        click("Ещё")
         click("Фильмы")
-        click("Добавить фильм")
+        click("Добавить")
         compose.onAllNodesWithTag("voice-input").onFirst().assertExists()
         click("Отмена")
-        click("Меню")
+        click("Назад")
         click("Дни рождения")
         click("Добавить день рождения")
         field("Имя", "Тест")
@@ -128,7 +129,8 @@ class NavigationTest {
         click("Назад")
         click("Настройки оформления")
         click("Тёмная")
-        click("Системная")
+        compose.onNodeWithText("Системная").assertDoesNotExist()
+        click("Светлая")
         click("Назад")
         click("Цикл · защищённый раздел")
         compose.onNodeWithText("PIN-код").assertExists()
@@ -162,18 +164,18 @@ class NavigationTest {
         compose.onNodeWithTag("shopping-products").assertExists()
     }
     @Test fun movieQuickAddAndViewSwitch() {
-        click("Заметки")
+        click("Ещё")
         click("Фильмы")
         compose.onNodeWithText("Все фильмы").assertDoesNotExist()
         compose.onNodeWithText("Новый жанр").assertDoesNotExist()
         click("Галерея")
         click("Список")
-        compose.onNodeWithTag("quick-add").performClick()
+        click("Добавить")
         compose.onNodeWithText("Карточка фильма").assertExists()
         click("Отмена")
     }
     @Test fun movieImportActionIsVisibleAndValidatesLink() {
-        click("Заметки")
+        click("Ещё")
         click("Фильмы")
         compose.onNodeWithTag("movie-import-link").assertIsDisplayed().performClick()
         compose.onNodeWithText("Импорт фильма по ссылке").assertExists()
@@ -232,6 +234,23 @@ class NavigationTest {
         }
     }
 
+    @Test fun appearanceUsesAppThemeAndFivePercentSteps() {
+        click("Ещё")
+        compose.onNode(hasText("Настройки оформления") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithText("Системная").assertDoesNotExist()
+        val prefs = compose.activity.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        click("Тёмная")
+        compose.waitUntil(10000) { prefs.getString("theme", "") == "dark" }
+        click("Светлая")
+        compose.waitUntil(10000) { prefs.getString("theme", "") == "light" }
+        val before = prefs.getInt("scale", 100)
+        val plus = before < 150
+        click(if(plus) "+" else "−")
+        compose.waitUntil(10000) { prefs.getInt("scale", 100) == before + (if(plus) 5 else -5) }
+        click(if(plus) "−" else "+")
+        compose.waitUntil(10000) { prefs.getInt("scale", 100) == before }
+        click("Назад")
+    }
     @Test fun lightThemeHasBlackTextAndGreenActionContrast() {
         val colors = plannerColors(false)
         val black = androidx.compose.ui.graphics.Color.Black
@@ -258,8 +277,10 @@ class NavigationTest {
             PlannerDb.get(context).recipes().save(Recipe(id, null, title, "Огурец", "Нарезать", "4", "10 мин", photoName, ""))
         }
         click("Рецепты")
-        val list = compose.onNodeWithTag("recipe-list")
-        list.performScrollToNode(hasText(title))
+        // Search instead of scrolling through all 143 seeded Chester rows while
+        // their asynchronous thumbnails are being composed on the wide display.
+        field("Поиск рецептов", title)
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-" + id))
         val description = "Главное фото: " + title
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -273,7 +294,7 @@ class NavigationTest {
         }
         compose.onNodeWithContentDescription("Фото рецепта").assertIsDisplayed()
         click("Отмена")
-        list.performScrollToNode(hasText(title))
+        compose.onNodeWithTag("recipe-list").performScrollToNode(hasTestTag("recipe-card-" + id))
         compose.waitUntil(10000) {
             compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }

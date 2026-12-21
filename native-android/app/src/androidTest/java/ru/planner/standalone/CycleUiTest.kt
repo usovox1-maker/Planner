@@ -32,7 +32,8 @@ class CycleUiTest {
             compose.onNodeWithText("Сводка").assertExists()
             click("Настройки")
             compose.onNodeWithText("Обычная длина цикла").assertExists()
-            compose.onNodeWithText("Напоминание о месячных").assertExists()
+            compose.onNodeWithText("Напоминание о месячных").assertDoesNotExist()
+            compose.onNodeWithText("Уведомления цикла отключены.").assertExists()
             click("Сохранить")
             compose.waitUntil(10000){compose.onAllNodesWithText("Настройки «Цикл»").fetchSemanticsNodes().isEmpty()}
             assertEquals(CycleOptions(),vault.options())

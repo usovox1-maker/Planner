@@ -22,28 +22,34 @@ adb shell wm size "$resolution"
 adb shell wm density 420
 adb shell wm size
 adb shell wm density
-adb shell am force-stop ru.planner.standalone
-adb shell am start -n ru.planner.standalone/.MainActivity
-sleep 3
-for scale in 0.5 0.75 1.0 1.25 1.5; do
-    adb shell settings put system font_scale "$scale"
-    for mode in no yes; do
-        adb shell cmd uimode night "$mode"
-        # Wait for the activity to render after configuration recreation, not a fixed blank launch frame.
-        for attempt in $(seq 1 12); do
-            adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
-            if adb shell cat /sdcard/planner-window.xml 2>/dev/null | grep -q 'Планировщик'; then break; fi
-            sleep 1
-        done
-        adb exec-out screencap -p > "screenshots/$1-$scale-$mode.png"
+# The app intentionally ignores the system theme/font scale. Set the actual app
+# preferences on this disposable debug emulator, then restart before each capture.
+set_appearance() {
+    local theme="$1" scale="$2"
+    adb shell am force-stop ru.planner.standalone
+    adb shell "run-as ru.planner.standalone mkdir -p shared_prefs"
+    adb shell "run-as ru.planner.standalone rm -f shared_prefs/appearance.xml.bak"
+    printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">%s</string><int name="scale" value="%s" /></map>\n' "$theme" "$scale" |
+        adb shell "run-as ru.planner.standalone sh -c 'cat > shared_prefs/appearance.xml'"
+    adb shell am start -n ru.planner.standalone/.MainActivity
+    for attempt in $(seq 1 15); do
+        adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
+        if adb shell cat /sdcard/planner-window.xml 2>/dev/null | grep -q 'Планировщик'; then return; fi
+        sleep 1
+    done
+    echo "Planner did not render for $theme $scale%" >&2
+    return 1
+}
+for scale in 50 75 100 125 150; do
+    for theme in light dark; do
+        set_appearance "$theme" "$scale"
+        adb exec-out screencap -p > "screenshots/$1-$scale-$theme.png"
     done
 done
-# Capture every primary section at the normal font scale, in both themes.
-adb shell settings put system font_scale 1.0
-for mode in no yes; do
-    adb shell cmd uimode night "$mode"
-    sleep 2
-    for label in План Покупки Заметки Рецепты Меню; do
+# Capture every primary section at the normal app font scale, in both app themes.
+for theme in light dark; do
+    set_appearance "$theme" 100
+    for label in План Покупки Заметки Рецепты Ещё; do
         adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null
         adb pull /sdcard/planner-window.xml screenshots/window.xml >/dev/null
         xy=$(python3 - "$label" <<'PYXML'
@@ -61,9 +67,10 @@ PYXML
 )
         adb shell input tap $xy
         sleep 2
-        adb exec-out screencap -p > "screenshots/$1-section-$label-$mode.png"
+        adb exec-out screencap -p > "screenshots/$1-section-$label-$theme.png"
     done
 done
+set_appearance light 100
 # Prove physical screenshot dimensions instead of assuming wm overrides took effect.
 python3 - "$resolution" <<'PYSIZE'
 import pathlib,struct,sys

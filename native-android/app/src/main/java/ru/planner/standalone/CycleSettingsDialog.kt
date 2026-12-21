@@ -11,14 +11,13 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun CycleSettingsDialog(initial:CycleOptions, estimate:CycleEstimate, close:()->Unit, save:(CycleOptions)->Unit, changePin:()->Unit, resetPin:()->Unit,busy:Boolean) {
-    var draft by remember(initial){mutableStateOf(initial)}
+    var draft by remember(initial){mutableStateOf(initial.copy(reminder=-1))}
     AlertDialog(onDismissRequest={if(!busy)close()},title={Text("Настройки «Цикл»")},text={
         Column(Modifier.heightIn(max=520.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
             CycleOption("Обычная длина цикла",draft.length,(15..90).toList(),{ "$it дн." },!busy){draft=draft.copy(length=it)}
             CycleOption("Обычная длительность месячных",draft.duration,(1..14).toList(),{ "$it дн." },!busy){draft=draft.copy(duration=it)}
             Text(if(estimate.basedOnHistory)"Сейчас прогноз считается по вашим отметкам: цикл ${estimate.length} дн., месячные ${estimate.duration} дн." else "Пока отмечено меньше двух циклов, используются указанные значения.")
-            CycleOption("Напоминание о месячных",draft.reminder,(-1..7).toList(),{if(it<0)"Не напоминать" else if(it==0)"В день начала" else "За $it дн."},!busy){draft=draft.copy(reminder=it)}
-            Text("Только пока приложение открыто. Текст напоминания нейтральный.")
+            Text("Уведомления цикла отключены.")
             Row(verticalAlignment=Alignment.CenterVertically){Checkbox(draft.showPlan,{draft=draft.copy(showPlan=it)},enabled=!busy);Text("Показывать ожидаемые дни в «Плане»",Modifier.weight(1f))}
             Text("В месяце плана — маленький кружок, без подписей.")
             OutlinedButton(onClick=changePin,enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Сменить код")}

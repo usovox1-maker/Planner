@@ -23,7 +23,7 @@ object TaskPriorities {
 }
 
 @Composable
-fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
+fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit, moveFiveDays: (() -> Unit)? = null) {
     val color = when(task.priority) { 3 -> Color(0xFFB84A4A); 2 -> Color(0xFFC17B28); 1 -> Color(0xFF467B50); else -> MaterialTheme.colorScheme.outline }
     PlannerCard { Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(task.completed, complete)
@@ -35,7 +35,7 @@ fun TaskRow(task: Task, complete: (Boolean) -> Unit, edit: () -> Unit) {
             if (task.description.isNotBlank()) Text(task.description, maxLines = 2)
         }
         }
-        Row { TextButton(onClick = edit) { Text("Изменить") }; TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) } }
+        Row { if (!task.completed && moveFiveDays != null) TextButton(onClick = moveFiveDays) { Text("+5 дн.") }; TextButton(onClick = edit) { Text("Изменить") }; TrashButton(task.title) { dao, now -> dao.trashTask(task.id, now) } }
     }
 }
 
@@ -49,7 +49,7 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
     var rule by rememberSaveable { mutableStateOf("none") }
     var end by rememberSaveable { mutableStateOf("") }
     var weekdays by rememberSaveable { mutableIntStateOf(0) }
-    var remind by rememberSaveable { mutableIntStateOf(task?.remindMinutes ?: -1) }
+    var remind by rememberSaveable(task?.id) { mutableIntStateOf(task?.remindMinutes?.takeIf { it in listOf(0, 5, 10, 15) } ?: -1) }
     val context = LocalContext.current
     fun pickDate(current:String, change:(String)->Unit) {
         val d=runCatching{LocalDate.parse(current)}.getOrDefault(LocalDate.now())
@@ -103,7 +103,7 @@ fun TaskEditor(task: Task?, day: String, onCancel: () -> Unit, onSave: suspend (
                     }
                 } else if (task.seriesId.isNotBlank()) Text("Изменяется только это повторение")
                 if(time.isNotBlank()) {
-                    CompactChoice("Напоминание",remind.toString(),listOf("-1" to "Нет","0" to "В указанное время","5" to "За 5 минут","15" to "За 15 минут","30" to "За 30 минут","60" to "За час","1440" to "За сутки"),!busy){remind=it.toInt()}
+                    CompactChoice("Напоминание",remind.toString(),listOf("-1" to "Нет","0" to "В указанное время","5" to "За 5 минут","10" to "За 10 минут","15" to "За 15 минут"),!busy){remind=it.toInt()}
                     val notifications=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){ }
                     if(remind>=0 && android.os.Build.VERSION.SDK_INT>=33 && androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
                         TextButton(onClick={notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)}){Text("Разрешить уведомления")}

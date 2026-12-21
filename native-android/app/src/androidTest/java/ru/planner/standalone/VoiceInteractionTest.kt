@@ -138,7 +138,7 @@ class VoiceInteractionTest {
         val registry = withSpeechRegistry()
         section(0); compose.onNodeWithTag("quick-add").performClick(); dictate(registry,"планголос"); click("Отмена")
         section(1); click("Новый список"); dictate(registry,"покупкиголос"); click("Отмена")
-        section(2); dictate(registry,"заметкиголос"); click("Фильмы"); dictate(registry,"фильмголос")
+        section(2); dictate(registry,"заметкиголос"); section(4); click("Фильмы"); dictate(registry,"фильмголос")
         section(3); dictate(registry,"рецептголос")
         section(4); click("Дни рождения"); click("Добавить день рождения"); dictate(registry,"деньголос"); click("Отмена")
         assertEquals(6,registry.launches)
@@ -152,8 +152,9 @@ class VoiceInteractionTest {
         section(1)
         // Select the unique test list, including when dated purchases exist.
         val controls=if(compose.onAllNodesWithTag("shopping-controls").fetchSemanticsNodes().isNotEmpty())"shopping-controls" else "shopping-products"
-        compose.onNodeWithTag(controls).performScrollToNode(hasText("А диктовка "+id.take(6)))
-        compose.onAllNodes(hasText("А диктовка "+id.take(6)) and hasClickAction()).onLast().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag(controls).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(controls).performScrollToNode(hasTestTag("shopping-list-" + id))
+        compose.onNodeWithTag("shopping-list-" + id).performClick().assertIsSelected()
         compose.onNodeWithTag("quick-add").performClick()
         compose.runOnIdle { registry.spoken="свинина колбаса молоко 1 л говядины";registry.canceled=false;registry.failLaunch=false }
         compose.onNode(hasTestTag("voice-input") and hasAnyAncestor(hasTestTag("shopping-product-mic")),useUnmergedTree=true).performClick()
