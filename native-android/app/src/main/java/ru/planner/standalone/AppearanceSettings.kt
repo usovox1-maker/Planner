@@ -12,16 +12,16 @@ import androidx.compose.ui.unit.dp
 
 class AppearanceSettings(context: Context) {
     private val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    var theme by mutableStateOf(prefs.getString("theme", "system").orEmpty().takeIf { it in listOf("system","light","dark") } ?: "system")
+    var theme by mutableStateOf(prefs.getString("theme", "light").orEmpty().takeIf { it in listOf("light","dark") } ?: "light")
         private set
-    var scale by mutableIntStateOf(prefs.getInt("scale", 0).let { if (it == 0) 0 else it.coerceIn(50,150) })
+    var scale by mutableIntStateOf(prefs.getInt("scale", 100).coerceIn(50,150))
         private set
     var order by mutableStateOf(normalize(prefs.getString("order", "").orEmpty()))
         private set
     var hidden by mutableStateOf(prefs.getStringSet("hidden", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.filter { it in 0..3 }.toSet())
         private set
     fun chooseTheme(value: String) { theme = value; prefs.edit().putString("theme", value).apply() }
-    fun chooseScale(value: Int) { scale = if (value == 0) 0 else value.coerceIn(50,150); prefs.edit().putInt("scale",scale).apply() }
+    fun chooseScale(value: Int) { scale = value.coerceIn(50,150); prefs.edit().putInt("scale",scale).apply() }
     fun move(id: Int, delta: Int) {
         val index = order.indexOf(id)
         val target = index + delta
@@ -50,15 +50,15 @@ fun AppearanceScreen(settings: AppearanceSettings, back: () -> Unit) {
         TextButton(onClick = back) { Text("Назад") }
         Text("Оформление", style = MaterialTheme.typography.headlineLarge)
         Text("Тема", style = MaterialTheme.typography.titleMedium)
-        listOf("system" to "Системная", "light" to "Светлая", "dark" to "Тёмная").forEach { (value, label) ->
+        listOf("light" to "Светлая", "dark" to "Тёмная").forEach { (value, label) ->
             Row(Modifier.fillMaxWidth().selectable(selected = settings.theme == value, role = Role.RadioButton, onClick = { settings.chooseTheme(value) }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { RadioButton(settings.theme == value, null, modifier = Modifier.padding(12.dp)); Text(label) }
         }
         HorizontalDivider()
         Text("Размер текста", style = MaterialTheme.typography.titleMedium)
-        Row { Switch(settings.scale == 0, { settings.chooseScale(if (it) 0 else 100) }); Text("Системный размер", Modifier.padding(12.dp)) }
-        if (settings.scale != 0) {
-            Text(settings.scale.toString() + "%")
-            Slider(value = settings.scale.toFloat(), onValueChange = { settings.chooseScale(it.toInt()) }, valueRange = 50f..150f, steps = 19)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedButton(onClick = { settings.chooseScale(settings.scale - 5) }, enabled = settings.scale > 50) { Text("−") }
+            Text("${settings.scale}%", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { settings.chooseScale(settings.scale + 5) }, enabled = settings.scale < 150) { Text("+") }
         }
         Text("Пример текста задачи", style = MaterialTheme.typography.bodyLarge)
         HorizontalDivider()
