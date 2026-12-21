@@ -27,6 +27,23 @@ jobs:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
         working-directory: native-android
+      - name: Verify Chester photos packaged in both APKs
+        run: |
+          python3 - <<'PY'
+          import json, zipfile
+          with open("native-android/app/src/main/assets/chester/catalog.json", encoding="utf-8") as f:
+              catalog = json.load(f)
+          expected = set()
+          for recipe in catalog["recipes"]:
+              expected.add("assets/chester/photos/" + recipe["photo"] + ".jpg")
+              expected.update("assets/chester/photos/" + photo + ".jpg" for photo in json.loads(recipe["stepPhotos"]).values())
+          assert len(expected) == 577
+          for apk in ("debug/app-debug.apk", "release/app-release-unsigned.apk"):
+              with zipfile.ZipFile("native-android/app/build/outputs/apk/" + apk) as archive:
+                  actual = {n for n in archive.namelist() if n.startswith("assets/chester/photos/") and n.endswith(".jpg")}
+                  assert actual == expected, (apk, sorted(expected - actual), sorted(actual - expected))
+                  print(apk + ": verified all 577 Chester photos")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: planner-native-debug

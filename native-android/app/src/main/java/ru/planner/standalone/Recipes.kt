@@ -51,8 +51,12 @@ interface RecipeDao {
     @Query("UPDATE recipe_groups SET title = :title WHERE id = :id AND deletedAt = 0") suspend fun renameGroup(id:String,title:String)
     @Upsert suspend fun save(recipe: Recipe)
     @Query("UPDATE recipes SET isFavorite = :favorite WHERE id = :id AND deletedAt = 0") suspend fun setFavorite(id: String, favorite: Boolean)
-    @Query("SELECT COUNT(*) FROM recipes WHERE id LIKE 'chester-%' AND deletedAt = 0") suspend fun chesterCount(): Int
+    @Query("SELECT COUNT(*) FROM recipes WHERE id LIKE 'chester-%'") suspend fun chesterCount(): Int
     @Query("SELECT * FROM recipes WHERE id = :id AND deletedAt = 0") suspend fun recipeById(id: String): Recipe?
+    @Query("UPDATE recipes SET photo = :photo WHERE id = :id AND photo = '' AND deletedAt = 0")
+    suspend fun linkBundledPhotoIfMissing(id: String, photo: String)
+    @Query("UPDATE recipes SET stepPhotos = :photos WHERE id = :id AND stepPhotos = :originalPhotos AND steps = :originalSteps AND deletedAt = 0")
+    suspend fun linkBundledStepPhotos(id: String, photos: String, originalPhotos: String, originalSteps: String)
     @Transaction
     suspend fun seedChesterIfEmpty(groupsToSeed: List<RecipeGroup>, recipesToSeed: List<Recipe>) {
         if (chesterCount() > 0) return
@@ -141,7 +145,8 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
     var photoPackMessage by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(dao) {
         val seedPrefs = context.getSharedPreferences("chester_catalog", android.content.Context.MODE_PRIVATE)
-        runCatching {
+        if (seedPrefs.getBoolean("seeded", false) && seedPrefs.getBoolean("bundled_photos_v1", false)) return@LaunchedEffect
+        try {
             val catalogText = withContext(Dispatchers.IO) { context.assets.open("chester/catalog.json").bufferedReader().use { it.readText() } }
             val root = org.json.JSONObject(catalogText)
             val all = mutableListOf<Recipe>()
@@ -171,30 +176,56 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             readEntries("sauces")
             val seededGroups = groupTitles.map { title -> RecipeGroup("chester-group-" + title.hashCode().toUInt().toString(16), title) }
             withContext(Dispatchers.IO) {
-                dao.seedChesterIfEmpty(seededGroups, all)
+                // A previously seeded catalogue must not be restored after the owner deletes recipes.
+                if (!seedPrefs.getBoolean("seeded", false)) {
+                    dao.seedChesterIfEmpty(seededGroups, all.map { it.copy(photo = "", stepPhotos = "{}") })
+                    seedPrefs.edit().putBoolean("seeded", true).apply()
+                }
+                val directory = File(context.filesDir, "recipe_photos")
+                check(directory.isDirectory || directory.mkdirs()) { "Не удалось создать папку фотографий" }
                 fun copyPhoto(photoId: String) {
-                    if (!photoId.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) return
-                    val directory = File(context.filesDir, "recipe_photos").apply { mkdirs() }
+                    require(photoId.matches(Regex("chester-[0-9]{3}(?:-step-[0-9]{2})?")))
                     val target = File(directory, photoId)
-                    if (!target.exists()) runCatching {
-                        context.assets.open("chester/photos/$photoId.jpg").use { input -> target.outputStream().use { output -> input.copyTo(output) } }
-                    }
+                    if (target.isFile && target.length() > 0L) return
+                    val temporary = File.createTempFile(".chester-", ".part", directory)
+                    try {
+                        context.assets.open("chester/photos/$photoId.jpg").use { input ->
+                            temporary.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        check(temporary.length() > 0L)
+                        check(temporary.renameTo(target)) { "Не удалось сохранить фотографию $photoId" }
+                    } finally { temporary.delete() }
                 }
                 all.forEach { entry ->
-                    copyPhoto(entry.photo)
-                    runCatching {
-                        val photos = org.json.JSONObject(entry.stepPhotos)
-                        photos.keys().forEach { key -> copyPhoto(photos.optString(key)) }
-                    }
                     val existing = dao.recipeById(entry.id) ?: return@forEach
-                    var updated = existing
-                    if (updated.photo.isBlank() && entry.photo.isNotBlank()) updated = updated.copy(photo = entry.photo)
-                    if (updated.stepPhotos == "{}" && entry.stepPhotos != "{}") updated = updated.copy(stepPhotos = entry.stepPhotos)
-                    if (updated != existing) dao.save(updated)
+                    if (entry.photo.isNotBlank() && (existing.photo.isBlank() || existing.photo == entry.photo)) {
+                        copyPhoto(entry.photo)
+                        if (existing.photo.isBlank()) dao.linkBundledPhotoIfMissing(entry.id, entry.photo)
+                    }
+                    val supplied = org.json.JSONObject(entry.stepPhotos)
+                    val linked = org.json.JSONObject(existing.stepPhotos)
+                    var changed = false
+                    supplied.keys().forEach { key ->
+                        val photoId = supplied.getString(key)
+                        val current = linked.optString(key)
+                        // Do not attach an image to an instruction changed by the user.
+                        if (current == photoId || (current.isBlank() && existing.steps == entry.steps)) {
+                            copyPhoto(photoId)
+                            if (current.isBlank()) {
+                                linked.put(key, photoId)
+                                changed = true
+                            }
+                        }
+                    }
+                    if (changed) dao.linkBundledStepPhotos(entry.id, linked.toString(), existing.stepPhotos, existing.steps)
                 }
+                seedPrefs.edit().putBoolean("bundled_photos_v1", true).apply()
             }
-            seedPrefs.edit().putBoolean("seeded", true).apply()
-        }.onFailure { message = "Не удалось загрузить каталог Chester: ${it.message?.take(100).orEmpty()}" }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            message = "Не удалось загрузить каталог Chester: ${error.message?.take(100).orEmpty()}"
+        }
     }
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var importUrl by rememberSaveable { mutableStateOf("") }
@@ -502,7 +533,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                 onClick = { startTransfer(ingredients,title) }, modifier = Modifier.fillMaxWidth().testTag("editor-transfer")) {
                 Text("Ингредиенты в покупки")
             }
-            if (photo.isBlank()) Text(if (source.startsWith("Книга Chester")) "Фотография из исходного PDF ещё не перенесена. Можно добавить фото из галереи." else "Главное фото обязательно", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (photo.isBlank()) Text(if (source.startsWith("Книга Chester")) "Для этого рецепта пока нет фото. Можно добавить фото из галереи." else "Главное фото обязательно", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             LazyColumn(state = editorScroll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom=84.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Рецепт", style = MaterialTheme.typography.titleLarge); if (sharedUrl.isNotBlank()) Text("Получена ссылка. Сохрани текущий рецепт, чтобы открыть импорт.") }
