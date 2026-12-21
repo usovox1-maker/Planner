@@ -15,9 +15,11 @@ import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import ru.planner.standalone.data.SettingsStore
 import ru.planner.standalone.ui.theme.PlannerTheme
 
 private enum class Destination(val label: String) {
@@ -27,7 +29,11 @@ private enum class Destination(val label: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { PlannerTheme { PlannerApp() } }
+        val settings = SettingsStore(applicationContext)
+        setContent {
+            val darkTheme by settings.darkTheme.collectAsState(initial = false)
+            PlannerTheme(darkTheme = darkTheme) { PlannerApp() }
+        }
     }
 }
 
@@ -37,11 +43,10 @@ private fun PlannerApp() {
     var moreSection by rememberSaveable { mutableStateOf("Фильмы") }
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 700
 
-    val destinations = Destination.entries
     Scaffold(
         bottomBar = {
             if (!wide) NavigationBar {
-                destinations.forEach { item ->
+                Destination.entries.forEach { item ->
                     NavigationBarItem(
                         selected = destination == item,
                         onClick = { destination = item },
@@ -54,7 +59,7 @@ private fun PlannerApp() {
     ) { padding ->
         Row(Modifier.fillMaxSize().padding(padding)) {
             if (wide) NavigationRail {
-                destinations.forEach { item ->
+                Destination.entries.forEach { item ->
                     NavigationRailItem(
                         selected = destination == item,
                         onClick = { destination = item },
