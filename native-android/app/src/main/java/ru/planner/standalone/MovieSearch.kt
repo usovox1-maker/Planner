@@ -64,7 +64,7 @@ object MovieSearch {
             val film = "Q11424" in types || description.contains("фильм", true) || description.contains("film", true)
             if (!series && !film) continue
             val publication = claims.optJSONArray("P577")?.optJSONObject(0)?.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optJSONObject("value")?.optString("time").orEmpty()
-            val year = Regex("""\\d{4}""").find(publication)?.value.orEmpty()
+            val year = Regex("""\d{4}""").find(publication)?.value.orEmpty()
             val fileName = claims.optJSONArray("P18")?.optJSONObject(0)?.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optString("value").orEmpty()
             val poster = if (fileName.isNotBlank()) {
                 val fileUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/${URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")}?width=480"
