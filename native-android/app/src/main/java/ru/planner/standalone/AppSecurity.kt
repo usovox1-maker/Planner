@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -142,6 +143,10 @@ fun PlannerEntry(
 private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
     val context = LocalContext.current
     val activity = LocalActivity.current as? FragmentActivity
+    DisposableEffect(activity) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     val scope = rememberCoroutineScope()
     var pin by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
