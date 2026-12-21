@@ -424,7 +424,7 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             item { OutlinedTextField(steps, { steps = it }, trailingIcon = { VoiceInput { spoken -> steps = if (steps.isBlank()) spoken else steps + " " + spoken } }, label = { Text("Приготовление") }, minLines = 5, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(sauce, { sauce = it }, label = { Text("Соусы, заправки и дополнения") }, minLines = 3, modifier = Modifier.fillMaxWidth()) }
             item { OutlinedTextField(servings, { servings = it }, label = { Text("Порции") }, trailingIcon = { VoiceInput { servings = it } }); OutlinedTextField(duration, { duration = it }, label = { Text("Время") }, trailingIcon = { VoiceInput { duration = it } }) }
-            item { OutlinedTextField(source, { source = it }, label = { Text("Ссылка на источник") }, modifier = Modifier.fillMaxWidth()) }
+            item { OutlinedTextField(source, { source = it }, label = { Text("Источник / примечание") }, modifier = Modifier.fillMaxWidth()) }
             item { FilterChip(groupId == null, { groupId = null }, label = { Text("Без группы") }) }
             items(groups, key = { it.id }) { group -> FilterChip(groupId == group.id, { groupId = group.id }, label = { Text(group.title) }) }
             item {
