@@ -234,6 +234,7 @@ fun AppSecuritySettings(back: () -> Unit) {
                     else { error = ""; saved = true }
                 } else {
                     security.setup(newPin); configured = true; saved = true; error = ""
+                    if (available) { security.setBiometricEnabled(true); biometric = true }
                 }
                 oldPin = ""; newPin = ""; confirmation = ""
             } catch (e: Exception) { error = "Не удалось сохранить PIN" }
