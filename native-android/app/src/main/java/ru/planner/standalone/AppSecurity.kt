@@ -145,11 +145,8 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
     var pin by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var clock by remember { mutableIntStateOf(0) }
-    val remaining = security.remainingSeconds()
-    LaunchedEffect(remaining) {
-        while (security.remainingSeconds() > 0) { delay(1000); clock++ }
-    }
+    var remaining by remember { mutableLongStateOf(security.remainingSeconds()) }
+    LaunchedEffect(remaining) { if (remaining > 0) { delay(1000); remaining = security.remainingSeconds() } }
     val biometricAvailable = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     val prompt = remember(activity) {
         activity?.let { host ->
@@ -195,6 +192,7 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
             scope.launch {
                 val valid = withContext(Dispatchers.IO) { security.verify(candidate) }
                 busy = false
+                remaining = security.remainingSeconds()
                 if (valid) onUnlocked() else error = "Неверный PIN-код"
             }
         }) { Text(if (busy) "Проверка…" else "Разблокировать") }
