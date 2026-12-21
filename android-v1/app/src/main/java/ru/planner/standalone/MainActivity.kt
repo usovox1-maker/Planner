@@ -6,11 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -21,13 +19,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import ru.planner.standalone.data.PlannerSettings
+import ru.planner.standalone.data.PlannerSettingsStore
 import ru.planner.standalone.ui.theme.PlannerTheme
 
 private enum class MainSection(val title: String, val marker: String) {
@@ -42,11 +44,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            var darkTheme by remember { mutableStateOf(false) }
-            PlannerTheme(darkTheme = darkTheme) {
+            val settingsStore = remember { PlannerSettingsStore(applicationContext) }
+            val settings by settingsStore.settings.collectAsState(initial = PlannerSettings())
+            val scope = rememberCoroutineScope()
+
+            PlannerTheme(
+                darkTheme = settings.darkTheme,
+                textScale = settings.textScale
+            ) {
                 PlannerApp(
-                    darkTheme = darkTheme,
-                    onThemeChange = { darkTheme = it }
+                    darkTheme = settings.darkTheme,
+                    textScale = settings.textScale,
+                    onThemeChange = { enabled ->
+                        scope.launch { settingsStore.setDarkTheme(enabled) }
+                    },
+                    onTextScaleChange = { scale ->
+                        scope.launch { settingsStore.setTextScale(scale) }
+                    }
                 )
             }
         }
@@ -57,7 +71,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PlannerApp(
     darkTheme: Boolean,
-    onThemeChange: (Boolean) -> Unit
+    textScale: Float,
+    onThemeChange: (Boolean) -> Unit,
+    onTextScaleChange: (Float) -> Unit
 ) {
     var selected by remember { mutableIntStateOf(0) }
     val section = MainSection.entries[selected]
@@ -105,7 +121,9 @@ private fun PlannerApp(
                 )
                 MainSection.More -> MoreScreen(
                     darkTheme = darkTheme,
-                    onThemeChange = onThemeChange
+                    textScale = textScale,
+                    onThemeChange = onThemeChange,
+                    onTextScaleChange = onTextScaleChange
                 )
             }
         }
@@ -132,7 +150,9 @@ private fun PlaceholderScreen(title: String, description: String) {
 @Composable
 private fun MoreScreen(
     darkTheme: Boolean,
-    onThemeChange: (Boolean) -> Unit
+    textScale: Float,
+    onThemeChange: (Boolean) -> Unit,
+    onTextScaleChange: (Float) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -142,6 +162,7 @@ private fun MoreScreen(
     ) {
         Text("Ещё", style = MaterialTheme.typography.headlineMedium)
         Text("Фильмы · Дни рождения · Цикл · Настройки")
+        Text("Тема", style = MaterialTheme.typography.titleMedium)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -153,8 +174,22 @@ private fun MoreScreen(
                 Text("Тёмная")
             }
         }
+        Text("Размер текста: ${(textScale * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = { onTextScaleChange(textScale - 0.05f) },
+                enabled = textScale > 0.5f
+            ) { Text("−") }
+            Button(
+                onClick = { onTextScaleChange(textScale + 0.05f) },
+                enabled = textScale < 1.5f
+            ) { Text("+") }
+        }
         Text(
-            "Тема пока действует до закрытия приложения. Сохранение настройки добавляется следующим шагом.",
+            "Тема и размер текста сохраняются на устройстве. Диапазон размера — 50–150%, шаг — 5%.",
             style = MaterialTheme.typography.bodySmall
         )
     }
