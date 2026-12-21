@@ -1,4 +1,4 @@
-package ru.planner.standalone.ui.theme
+package ru.planner.app.ui.theme
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
