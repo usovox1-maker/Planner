@@ -65,6 +65,8 @@ interface TaskDao {
     suspend fun insert(task: Task)
     @Query("UPDATE tasks SET completed = :completed WHERE id = :id AND deletedAt = 0")
     suspend fun complete(id: String, completed: Boolean)
+    @Query("UPDATE tasks SET originalDay = CASE WHEN originalDay = '' THEN day ELSE originalDay END, day = :newDay WHERE id = :id AND deletedAt = 0 AND completed = 0")
+    suspend fun moveUncompleted(id: String, newDay: String): Int
 }
 @Entity(tableName = "private_cycle_data")
 data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
