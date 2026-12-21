@@ -253,7 +253,7 @@ fun Movies(dao: MovieDao, wide: Boolean, request: String = "", consumeAdd: () ->
                 item { OutlinedTextField(query,{query=it},label={Text("Поиск фильмов")},modifier=Modifier.fillMaxWidth(),trailingIcon={VoiceInput{query=it}},singleLine=true) }
                 item { Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                     PlannerButton(enabled=!editing&&!busy,onClick={url="";error="";importing=true},modifier=Modifier.weight(1f)){Text("Импорт по ссылке")}
-                    OutlinedButton(enabled=!editing&&!busy,onClick={searchQuery=query;searchOpen=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Найти фильм")}
+                    OutlinedButton(enabled=!editing&&!busy,onClick={searchQuery=query;searchOpen=true},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Найти фильм или сериал")}
                     OutlinedButton(enabled=!editing&&!busy,onClick={open(null)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(8.dp)){Text("Добавить")}
                 } }
                 if(visible.isEmpty()) item{EmptyState("Нет фильмов","Добавьте фильм или измените запрос.")}
