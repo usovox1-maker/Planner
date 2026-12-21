@@ -120,11 +120,26 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
             val root = org.json.JSONObject(catalogText)
             val all = mutableListOf<Recipe>()
             val groupTitles = linkedSetOf<String>()
+            fun copyPhoto(photoId: String) {
+                if (!photoId.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) return
+                val directory = File(context.filesDir, "recipe_photos").apply { mkdirs() }
+                val target = File(directory, photoId)
+                if (!target.exists()) runCatching {
+                    context.assets.open("chester/photos/$photoId.jpg").use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                }
+            }
             fun readEntries(key: String) {
                 val array = root.getJSONArray(key)
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     val category = item.optString("category", "Chester")
+                    val photo = item.optString("photo")
+                    val stepPhotos = item.optString("stepPhotos", "{}")
+                    copyPhoto(photo)
+                    runCatching {
+                        val photos = org.json.JSONObject(stepPhotos)
+                        photos.keys().forEach { key -> copyPhoto(photos.optString(key)) }
+                    }
                     groupTitles += category
                     all += Recipe(
                         id = item.getString("id"),
@@ -134,8 +149,9 @@ fun Recipes(dao: RecipeDao, shopping: ShoppingDao, wide: Boolean, sharedUrl: Str
                         steps = item.optString("steps"),
                         servings = item.optString("servings"),
                         duration = item.optString("duration"),
-                        photo = item.optString("photo"),
+                        photo = photo,
                         source = item.optString("source"),
+                        stepPhotos = stepPhotos,
                         sauce = item.optString("sauce")
                     )
                 }
