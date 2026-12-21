@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -165,7 +166,11 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
             .setNegativeButtonText("Ввести PIN")
             .build()
     }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+    val dark = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("theme", "light") == "dark"
+    val colors = if (dark) darkColorScheme(primary = Color(0xFF5DBDB0), background = Color(0xFF111514), surface = Color(0xFF1A201F), onSurface = Color(0xFFECEBE6)) else lightColorScheme(primary = Color(0xFF0B4F4A), background = Color(0xFFF6F4EE), surface = Color.White, onSurface = Color(0xFF111111))
+    MaterialTheme(colorScheme = colors) {
+        Surface(Modifier.fillMaxSize(), color = colors.background) {
+            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
         Text("Planner заблокирован", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(12.dp))
         Text("Для продолжения подтвердите личность.")
@@ -196,6 +201,8 @@ private fun AppLockScreen(security: AppSecurity, onUnlocked: () -> Unit) {
                 if (valid) onUnlocked() else error = "Неверный PIN-код"
             }
         }) { Text(if (busy) "Проверка…" else "Разблокировать") }
+            }
+        }
     }
 }
 
