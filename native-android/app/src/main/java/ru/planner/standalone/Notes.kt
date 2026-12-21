@@ -168,7 +168,7 @@ private fun noteMarkdown(source: String) = buildAnnotatedString {
             line.startsWith("## ") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp)) { append(line.removePrefix("## ")) }
             line.startsWith("- ") -> { append("• "); append(line.removePrefix("- ")) }
             else -> {
-                val pattern = Regex("""\\*\\*(.+?)\\*\\*|\\*([^*]+)\\*""")
+                val pattern = Regex("""\*\*(.+?)\*\*|\*([^*]+)\*""")
                 var cursor = 0
                 pattern.findAll(line).forEach { match ->
                     append(line.substring(cursor, match.range.first))
