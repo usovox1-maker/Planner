@@ -74,7 +74,7 @@ data class PrivateCycleData(@PrimaryKey val id: Int, val encrypted: ByteArray)
 @Entity(tableName = "pending_restore_preferences")
 data class PendingRestorePreferences(@PrimaryKey val id: Int, val json: String)
 
-@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 21, exportSchema = false)
+@Database(entities = [Task::class, ShoppingList::class, ShoppingItem::class, ProductCategory::class, PurchaseHistory::class, NoteFolder::class, Note::class, Recipe::class, RecipeGroup::class, Movie::class, Birthday::class, TaskSeries::class, PrivateCycleData::class, PendingRestorePreferences::class], version = 22, exportSchema = false)
 abstract class PlannerDb : RoomDatabase() {
     abstract fun trash(): TrashDao
     abstract fun tasks(): TaskDao
@@ -188,6 +188,10 @@ abstract class PlannerDb : RoomDatabase() {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE recipes ADD COLUMN sauce TEXT NOT NULL DEFAULT ''")
                     db.execSQL("ALTER TABLE recipes ADD COLUMN isFavorite INTEGER NOT NULL DEFAULT 0")
+                }
+            }, object : androidx.room.migration.Migration(21, 22) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE movies ADD COLUMN isSeries INTEGER NOT NULL DEFAULT 0")
                 }
             }).build().also { instance = it }
         }
