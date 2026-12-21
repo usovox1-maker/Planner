@@ -32,6 +32,7 @@ class ChesterPhotoPackTest {
             val bytes = archive(
                 "photos/chester-001.jpg" to tinyJpeg,
                 "photos/chester-002.jpg" to tinyJpeg,
+                "photos/chester-001-step-01.jpg" to tinyJpeg,
                 "photos/chester-999.jpg" to tinyJpeg,
                 "photos/../outside.jpg" to tinyJpeg
             )
@@ -40,9 +41,10 @@ class ChesterPhotoPackTest {
                 directory,
                 setOf("chester-001", "chester-002")
             )
-            assertEquals(setOf("chester-001", "chester-002"), imported)
+            assertEquals(setOf("chester-001", "chester-002", "chester-001-step-01"), imported)
             assertTrue(File(directory, "chester-001").isFile)
             assertTrue(File(directory, "chester-002").isFile)
+            assertTrue(File(directory, "chester-001-step-01").isFile)
             assertFalse(File(directory.parentFile, "outside.jpg").exists())
         } finally {
             directory.deleteRecursively()
